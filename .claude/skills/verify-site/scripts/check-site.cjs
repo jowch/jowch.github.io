@@ -92,6 +92,8 @@ async function open(browser, url, opt = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: 'dark', ...opt })
   const page = await ctx.newPage(); const errors = []
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()))
+  // a console 404 doesn't say which file, so name it
+  page.on('response', r => r.status() >= 400 && errors.push(`${r.status()} ${new URL(r.url()).pathname}`))
   await page.clock.install({ time: new Date('2027-01-01T12:00:00-08:00') })
   await page.goto(url); await page.waitForLoadState('load')
   return { ctx, page, errors }

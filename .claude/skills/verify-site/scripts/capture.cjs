@@ -38,6 +38,9 @@ fs.mkdirSync(path.dirname(OUT), { recursive: true })
   if (VIDEO) {
     const ctx = await b.newContext(opt), page = await ctx.newPage()
     await page.clock.install({ time: new Date('2027-01-01T12:00:00-08:00') })
+    // install alone leaves the clock running in real time, and the art seeds from the clock: pause it so
+    // the same --wait always shows the same frame, and before and after match when nothing changed
+    await page.clock.pauseAt(new Date('2027-01-01T12:00:00-08:00'))
     await page.goto(url); await page.waitForTimeout(500)
     await page.clock.runFor(WAIT); await page.waitForTimeout(300)
     for (let i = 0; i < VIDEO * FPS; i++) {
@@ -52,6 +55,9 @@ fs.mkdirSync(path.dirname(OUT), { recursive: true })
   } else {
     const ctx = await b.newContext(opt), page = await ctx.newPage()
     await page.clock.install({ time: new Date('2027-01-01T12:00:00-08:00') })
+    // install alone leaves the clock running in real time, and the art seeds from the clock: pause it so
+    // the same --wait always shows the same frame, and before and after match when nothing changed
+    await page.clock.pauseAt(new Date('2027-01-01T12:00:00-08:00'))
     await page.goto(url); await page.waitForTimeout(500)
     await page.clock.runFor(WAIT); await page.waitForTimeout(300)
     const shot = f => page.screenshot({ path: f, ...(crop ? { clip: crop } : {}) })
