@@ -149,6 +149,15 @@ const checks = {
     await ctx.close()
   },
 
+  async notFound(b, base) {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }), page = await ctx.newPage(), errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    const res = await page.goto(base + '/no-such-page/'); await page.waitForTimeout(700)
+    const st = await page.evaluate(() => ({ pane: [...document.querySelectorAll('[data-pane]')].filter(e => !e.hidden).map(e => e.dataset.pane).join(','), frame: !!document.querySelector('.tl .name') && !!document.querySelector('.menu'), art: !!document.getElementById('art') }))
+    ok('not found: an unknown address gets a 404 with the shell and a "Not found" card', res.status() === 404 && st.pane === 'notfound' && st.frame && st.art && !errors.length, `HTTP ${res.status()} · ${JSON.stringify(st)}${errors.length ? ' · ' + errors.join('; ') : ''}`)
+    await page.screenshot({ path: path.join(OUT, 'desktop-notfound.png') }); await ctx.close()
+  },
+
   async frame(b, base) {
     // his rule: name, menu and links never move between views
     const xs = []
@@ -283,7 +292,7 @@ const checks = {
 
 // one image Jonathan can look at on his phone: every view on desktop and phone, plus the drawings
 async function proofSheet(browser) {
-  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change'], ['phone-home', 'phone-research', 'phone-publications', 'phone-after-touch']]
+  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change', 'desktop-notfound'], ['phone-home', 'phone-research', 'phone-publications', 'phone-after-touch']]
   // a screenshot left over from an earlier run (after --only, or a crash) would show an old build as current
   const fresh = p => fs.existsSync(p) && fs.statSync(p).mtimeMs >= START
   const img = f => { const p = path.join(OUT, f + '.png'); return fresh(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : `<figure style="width:200px;height:360px;border:1px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center"><figcaption>${f}<br>not run this time</figcaption></figure>` }

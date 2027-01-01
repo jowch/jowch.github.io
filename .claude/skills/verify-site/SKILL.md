@@ -8,8 +8,8 @@ description: How to prove that jowch.github.io (Jonathan Chen's Astro personal s
 The site is static Astro, deployed to GitHub Pages from `main` by `.github/workflows/pages.yml`.
 Home, Research and Publications are one screen (`src/layouts/Shell.astro`): generative line art
 (`public/lineart.js`) fills the window, the frame sits in the four corners, and Research and
-Publications open on a glass card, each at its own URL. Project pages (`/projects/*`) and the
-404 page still use the older layout (`src/layouts/Base.astro`).
+Publications open on a glass card, each at its own URL. The 404 page uses the same shell, with a
+"Not found" card. Project pages (`/projects/*`) still use the older layout (`src/layouts/Base.astro`).
 
 ## Set up
 
@@ -27,7 +27,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   #
 ```
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
-timing below is exact art time. Groups: `content`, `navigation`, `frame`, `alive`, `timing`,
+timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
 `placement`, `drawing`, `touch`, `reducedMotion`, `projects`. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
@@ -41,6 +41,7 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 |---|---|---|
 | Pages and links | Home, `/research/`, `/publications/`, `/projects/` and one page per `src/content/projects/*.md`, plus `404.html`. Every internal `href`/`src` and `#anchor` resolves in `dist/`. No `/cv/` page or link until the CV is updated (issue #3). | The file list in `src/content/projects/`. Links to `/<Name>.jl/` are other repos' docs on the same domain and are skipped. |
 | Content | Publications lists every entry in `pubs.yml` that has a title and authors, newest first, with Jonathan's name highlighted in each author list. Research shows every area in `src/data/research.yml`, and every DOI it cites is in `pubs.yml`. | `pubs.yml` itself. To check an entry's metadata, open `https://doi.org/<doi>`. |
+| Not found | An unknown address returns HTTP 404 with the site's shell: the frame, the art, and a "Not found" card. No script errors. | GitHub Pages serves `404.html` for unknown paths. The script's server does the same. |
 | Navigation | A menu item opens the card at its own URL with the right title, and marks itself with `aria-current="page"`. Clicking the open item again, ×, or Esc closes it and returns to `/`. Closing a card opened from home steps back to that home history entry, so Back never reopens a closed card (Forward does). Switching from one card to the other replaces the history entry. After loading `/research/` directly and closing, Back reopens it. No script errors. | His choice of the "Corners" layout (2027-01-01). |
 | Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research and Publications, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
 | Card text and × | On Research and Publications, desktop and phone, the card's scrolling text area starts below the ×, so text never scrolls under it. | His report on 2027-01-01 that text scrolled under the close button. |
