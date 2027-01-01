@@ -90,7 +90,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
                 {(area.papers ?? []).map(d => byDoi.get(d)).filter(Boolean).map(p => (
                   <div class="pub mini">
                     <h3 set:html={ttl(p!.title)} />
-                    <p class="ve">{venue(p!)} · {p!.published}{href(p!) && <> · <a class="go" href={href(p!)}>{kind(p!)}</a></>}</p>
+                    <p class="ve">{venue(p!)} · {p!.published}{href(p!) && <> · <a class="go" href={href(p!)} aria-label={`${kind(p!)}: ${p!.title}`}>{kind(p!)}</a></>}</p>
                   </div>
                 ))}
               </div>
@@ -102,7 +102,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
               <div class="pub">
                 <h3 set:html={ttl(p.title)} />
                 <p class="au">{authors(p).map((a, k, all) => <><span class:list={[a.me && 'me']}>{a.n}</span>{k < all.length - 1 && ', '}</>)}</p>
-                <p class="ve">{venue(p)} · {p.published}{href(p) && <> · <a class="go" href={href(p)}>{kind(p)}</a></>}</p>
+                <p class="ve">{venue(p)} · {p.published}{href(p) && <> · <a class="go" href={href(p)} aria-label={`${kind(p)}: ${p.title}`}>{kind(p)}</a></>}</p>
               </div>
             ))}
           </section>
@@ -232,7 +232,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .pub h3 { font-size: var(--t-m); font-weight: 300; line-height: 1.45; margin: 0 0 6px; color: var(--ink) }
       .pub .au { font-size: var(--t-s); color: #7f8990; margin: 0 } .pub .me { color: #d9dee2; font-weight: 450 }
       .pub .ve { font-size: var(--t-xs); line-height: 1.4; color: #7a848b; margin: 6px 0 0; font-variant-numeric: tabular-nums }
-      .pub .go { color: var(--ink-2); border-bottom: 1px solid #3a4248; padding: 6px 0 1px } .pub .go:hover, .pub .go:focus-visible { color: var(--accent); border-color: currentColor }
+      .pub .go { position: relative; color: var(--ink-2); border-bottom: 1px solid #3a4248 }
+      .pub .go::after { content: ''; position: absolute; inset: -14px -12px }  /* 44 px tap area, no visual change */ .pub .go:hover, .pub .go:focus-visible { color: var(--accent); border-color: currentColor }
       body[data-view='notfound'] .card { bottom: auto; height: 240px }
       .card .u { color: var(--ink); border-bottom: 1px solid #3a4248 } .card .u:hover { color: var(--accent); border-color: currentColor }
       @media (max-width: 719px) {
