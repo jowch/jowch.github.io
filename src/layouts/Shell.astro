@@ -45,11 +45,12 @@ function authors(p: Pub) {
   keep.forEach((i, k) => { if (k > 0 && i - keep[k - 1] > 1) out.push({ n: '…', me: false, gap: true }); out.push({ n: names[i], me: i === me }) })
   return out
 }
-const venue = (p: Pub) => p.type === 'thesis' ? `Thesis · ${p.publisher ?? ''}` : (p.publisher ?? '')
+const venue = (p: Pub) => p.publisher ?? ''
 // Species names are set in italics, as in the journals
 const SPECIES = /\b(Pseudomonas aeruginosa|Vibrio cholerae|Escherichia coli|Staphylococcus aureus|P\. aeruginosa|V\. cholerae|E\. coli)\b/g
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const ttl = (t: string) => esc(t).replace(SPECIES, '<i>$1</i>')
+const kind = (p: Pub) => p.type === 'thesis' ? 'Thesis' : 'Article'
 const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefined)
 ---
 
@@ -88,8 +89,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
                 <p set:html={marked.parseInline(area.summary)} />
                 {(area.papers ?? []).map(d => byDoi.get(d)).filter(Boolean).map(p => (
                   <div class="pub mini">
-                    <h3><a href={href(p!)} set:html={ttl(p!.title)} /></h3>
-                    <p class="ve">{venue(p!)} · {p!.published}</p>
+                    <h3 set:html={ttl(p!.title)} />
+                    <p class="ve">{venue(p!)} · {p!.published}{href(p!) && <> · <a class="go" href={href(p!)}>{kind(p!)}</a></>}</p>
                   </div>
                 ))}
               </div>
@@ -99,9 +100,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             <h1 id="h-publications">Publications</h1>
             {pubs.map(p => (
               <div class="pub">
-                <h3>{href(p) ? <a href={href(p)} set:html={ttl(p.title)} /> : <Fragment set:html={ttl(p.title)} />}</h3>
-                <p class="au">{authors(p).map((a, k, all) => <><span class:list={[a.me && 'me']}>{a.n}</span>{k < all.length - 1 && ', '}</>)}{p.authors.length > 5 && <span class="n"> ({p.authors.length} authors)</span>}</p>
-                <p class="ve">{venue(p)} · {p.published}</p>
+                <h3 set:html={ttl(p.title)} />
+                <p class="au">{authors(p).map((a, k, all) => <><span class:list={[a.me && 'me']}>{a.n}</span>{k < all.length - 1 && ', '}</>)}</p>
+                <p class="ve">{venue(p)} · {p.published}{href(p) && <> · <a class="go" href={href(p)}>{kind(p)}</a></>}</p>
               </div>
             ))}
           </section>
@@ -121,7 +122,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       </nav>
       <div class="corner bl links">{links.map(l => <a href={l.href}>{l.label}</a>)}</div>
       <div class="corner br clock" id="clock">Los Angeles</div>
-      <p class="rule" id="rule" aria-hidden="true"></p>
+      <!-- the current formula, not shown; the site checks read it to time shape changes -->
+      <p id="rule" hidden></p>
     </div>
 
     <script is:inline>
@@ -216,7 +218,6 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .menu a { font-size: var(--t-m); color: var(--ink-2) } .menu a[aria-current] { color: var(--accent) }
       .bl { left: var(--m); bottom: var(--m); display: flex; gap: 20px } .bl a { color: var(--mut) }
       .br { right: var(--m); bottom: var(--m); font-variant-numeric: tabular-nums }
-      .rule { position: absolute; left: 0; right: 0; bottom: 18px; margin: 0; text-align: center; font-size: var(--t-xs); line-height: 1; color: #4a535a; font-variant-numeric: tabular-nums; pointer-events: none }
       .card { position: absolute; top: 112px; bottom: 88px; right: var(--m); width: min(560px, 46vw); z-index: 3;
         background: rgba(11, 12, 13, .72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         border: 1px solid rgba(255, 255, 255, .07); border-radius: 14px; overflow: hidden;
@@ -229,8 +230,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .card .intro, .area > p { color: #aab3ba; margin: 0 0 6px }
       .pub { padding: 18px 0; border-top: 1px solid #1a1e21 } .pub.mini { padding: 12px 0 }
       .pub h3 { font-size: var(--t-m); font-weight: 400; line-height: 1.45; margin: 0 0 6px; color: var(--ink) }
-      .pub .au { font-size: var(--t-s); color: #7f8990; margin: 0 } .pub .me { color: #d9dee2; font-weight: 500 } .pub .n { color: var(--dim) }
+      .pub .au { font-size: var(--t-s); color: #7f8990; margin: 0 } .pub .me { color: #d9dee2; font-weight: 500 }
       .pub .ve { font-size: var(--t-xs); line-height: 1.4; color: #7a848b; margin: 6px 0 0; font-variant-numeric: tabular-nums }
+      .pub .go { color: var(--ink-2); border-bottom: 1px solid #3a4248; padding: 6px 0 1px } .pub .go:hover, .pub .go:focus-visible { color: var(--accent); border-color: currentColor }
       body[data-view='notfound'] .card { bottom: auto; height: 240px }
       .card .u { color: var(--ink); border-bottom: 1px solid #3a4248 } .card .u:hover { color: var(--accent); border-color: currentColor }
       @media (max-width: 719px) {
@@ -240,7 +242,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         .tr { top: auto; right: auto; left: var(--m); bottom: calc(var(--m) + 30px + env(safe-area-inset-bottom)); gap: 26px }
         .menu a { padding: 6px 0 }
         .bl { bottom: calc(var(--m) + env(safe-area-inset-bottom)); gap: 16px }
-        .br, .rule { display: none }
+        .br { display: none }
         .card { top: 190px; bottom: calc(96px + env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; border-radius: 16px }
         body[data-view='home'] .card { transform: translateY(40px) }
         .card-scroll { top: 50px; padding: 2px 22px 28px }
