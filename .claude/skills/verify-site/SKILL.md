@@ -57,34 +57,47 @@ The script reads the engine's state only through the caption under the art (`#ru
 The engine object is private to the page's script. If the caption's wording changes, update the
 regular expressions in `check-site.cjs`. Do not weaken them.
 
-## Look at it
+## Judge the look yourself
 
-Open these from `/tmp/site-check/` after every run:
+The look is part of the proof, and judging it is your job and the reviewer's, not Jonathan's. Open every image below and judge it against his rules in this section, which he stated while designing the site. Write down what you saw for each one, including anything that fails a rule. "Looks fine" is not a verdict. Name what you checked.
+
+His taste rules:
+- Dark, abstract, minimal and spacious. Lines are fine and airy, never a solid mass.
+- The art ("the creature") always has room. A card or panel must not cramp it.
+- Motion is seamless. Lines bend from one shape into the next, with no snap, skip, cross-fade or pop in brightness.
+- The frame stays put: name top left, menu top right, links bottom left, clock bottom right.
+- A drawing reads as what was drawn, as the same many-lined loop as the random shapes. Separate strokes stay separate marks, with no visible connecting lines. No epicycle arms or tracing circles ever show.
+- Simple beats clever. Flag anything new that adds visual noise.
+
+What to open, from `/tmp/site-check/` (all of them are also in `proof-sheet.png`):
 
 - `desktop-home.png`, `phone-home.png`: dark background, fine airy lines centred, the four corners readable and never covered.
-- `desktop-research.png`, `desktop-publications.png`, and the `phone-` versions: the card sits inside the corner text and does not cover it. The art moves into the free space and still has room. He rejected a layout because its panel made "the creature" (the line art) feel cramped.
-- `desktop-drawing-circle.png` shows a ring. `desktop-drawing-smiley.png` shows two eyes and a mouth as separate marks. If lines join the eyes to the mouth, the hidden pen-up links are showing. There should be no visible rotating circles or arms.
+- `desktop-research.png`, `desktop-publications.png`, and the `phone-` versions: the card sits inside the corner text and does not cover it. The art moves into the free space and still has room.
+- `desktop-drawing-circle.png` shows a ring. `desktop-drawing-smiley.png` shows two eyes and a mouth as separate marks.
 - `reduced-motion-drawing.png`: the drawn circle as a ring, drawn in one step.
 - `desktop-mid-change.png`: a shape part-way through a change. Lines should be bent between shapes, not cross-faded.
 
-For motion, record it in real time and look at the contact sheet:
+For motion, record it in real time and read the contact sheet frame by frame. Watch the mp4 if your tools can play video.
 
 ```
 npx astro preview --port 4321 &
 node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site-motion/motion.mp4 and contact-sheet.png
 ```
 
-## Show Jonathan the proof
+A reviewer repeats this judgement independently, on their own run, and says in the review what they saw.
 
-A pass count is not proof he can use. The script proves his rules hold. Whether the site feels right is his call, so every report to him carries evidence he can see:
+## Report with the evidence
 
-- `proof-sheet.png` from the check run: every view on desktop and phone, plus the drawings, in one image.
-- `motion.mp4` and `contact-sheet.png` from the motion recording, whenever the change touches the art, the card or the layout. He reviews on his iPhone, which plays mp4 but not webm.
+A pass count alone is not proof. Every report, in a PR body or a reply to Jonathan, carries:
+
+- The check result in one line: how many passed, and the name of any that failed.
+- Your verdict on the look, rule by rule, for the views the change touches.
+- `proof-sheet.png` from a full run. It shows only screenshots written by that run. Views from groups that didn't run show as "not run this time".
+- `motion.mp4` and `contact-sheet.png`, whenever the change touches the art, the card or the layout. Use the mp4, because he reads on his iPhone, which doesn't play webm.
 - For a fix, before and after at the same viewport. Build the base branch into another folder and run the script with `--dist` and a different `--out`.
-- The check table as one line: how many passed, and the name of any that failed.
-- What nothing here covers: a real phone, Safari, and taste. Ask him to try those himself when the change touches them.
+- What nothing here covers: a real phone and Safari. Say so plainly.
 
-Copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them to your reply. In a PR body, describe what they show and give the commands that make them.
+Copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them. In a PR body, describe what they show and give the commands that make them. Jonathan may look, but the verdict is yours and the reviewer's.
 
 ## Things that give a wrong answer that looks right
 

@@ -11,6 +11,7 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ?
 const DIST = path.resolve(arg('dist', 'dist')), OUT = path.resolve(arg('out', '/tmp/site-check'))
 const ONLY = arg('only', '') ? arg('only').split(',') : null
 fs.mkdirSync(OUT, { recursive: true })
+const START = Date.now() - 1000 // the proof sheet shows only screenshots written by this run
 const BG = [11, 12, 13] // #0b0c0d
 const results = []
 const ok = (name, pass, detail = '') => { results.push({ name, pass, detail }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ·  ' + detail : ''}`) }
@@ -283,7 +284,9 @@ const checks = {
 // one image Jonathan can look at on his phone: every view on desktop and phone, plus the drawings
 async function proofSheet(browser) {
   const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change'], ['phone-home', 'phone-research', 'phone-publications', 'phone-after-touch']]
-  const img = f => { const p = path.join(OUT, f + '.png'); return fs.existsSync(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : '' }
+  // a screenshot left over from an earlier run (after --only, or a crash) would show an old build as current
+  const fresh = p => fs.existsSync(p) && fs.statSync(p).mtimeMs >= START
+  const img = f => { const p = path.join(OUT, f + '.png'); return fresh(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : `<figure style="width:200px;height:360px;border:1px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center"><figcaption>${f}<br>not run this time</figcaption></figure>` }
   const html = `<body style="margin:0;padding:24px;background:#000;color:#8b959d;font:14px system-ui">` + rows.map(r => `<div style="display:flex;gap:16px;margin-bottom:16px;align-items:flex-start">${r.map(img).join('')}</div>`).join('') +
     `<style>figure{margin:0}img{display:block;height:360px;border:1px solid #222}figcaption{padding-top:6px}</style></body>`
   const page = await browser.newPage({ viewport: { width: 1800, height: 800 } }); await page.setContent(html)
