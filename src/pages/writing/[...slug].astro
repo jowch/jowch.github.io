@@ -1,0 +1,10 @@
+---
+import { getCollection } from 'astro:content'
+import Shell from '../../layouts/Shell.astro'
+export async function getStaticPaths() {
+  const posts = await getCollection('posts')
+  return posts.length ? [undefined, ...posts.map(p => p.id)].map(slug => ({ params: { slug } })) : []
+}
+const { slug } = Astro.params
+---
+<Shell view={slug ? `writing/${slug}` : 'writing'} />
