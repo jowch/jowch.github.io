@@ -173,11 +173,12 @@ class LineArt extends Shim {
     const K = 14 / (this.props.softness ?? 5), D = 2 * Math.sqrt(K) * 1.05, damp = Math.exp(-D * dt);
     const R = this.R, snap = this.still() || !!init;
     const part = (this.props.fold ?? 3) > 0; const inside = this.mx > -5000; this.hs = (this.hs || 0) + ((inside && part ? 1 : 0) - (this.hs || 0)) * Math.min(1, dt * 3); if (inside) { if (this.hx < -5000) { this.hx = this.mx; this.hy = this.my; } this.hx += (this.mx - this.hx) * Math.min(1, dt * 6); this.hy += (this.my - this.hy) * Math.min(1, dt * 6); }
-    this.spin += (this.key.spin - this.spin) * Math.min(1, dt * 0.5); this.ang += this.spin * dt;
-    // mouse trail (for gesture seeds), idle breathing, and a quicker change when you come back
+    this.spin += (this.key.spin - this.spin) * Math.min(1, dt * (this.t < 3 ? 3 : 0.5)); this.ang += this.spin * dt;
+    // idle breathing, and a quicker change when you come back. Right after loading it breathes at once and builds up
+    // within a second; once the mouse has been here, it waits 3 s after the mouse leaves and builds up slowly
     if (!snap) { const here = this.mx > -5000;
-      if (here) { if ((this.awayT || 0) > 6 && this.t - this.keyT > 2) this.newKey(); this.awayT = 0; } else this.awayT = (this.awayT || 0) + dt;
-      this.idle = (this.idle || 0) + (((this.awayT || 0) > 3 ? 1 : 0) - (this.idle || 0)) * Math.min(1, dt * 0.5); }
+      if (here) { this.met = true; if ((this.awayT || 0) > 6 && this.t - this.keyT > 2) this.newKey(); this.awayT = 0; } else this.awayT = (this.awayT || 0) + dt;
+      this.idle = (this.idle || 0) + ((!this.met || this.awayT > 3 ? 1 : 0) - (this.idle || 0)) * Math.min(1, dt * (this.met ? 0.5 : 3)); }
     const breath = 1 + 0.03 * (this.idle || 0) * Math.sin(this.t * Math.PI * 2 / 7);
     const ca = Math.cos(this.ang), sa = Math.sin(this.ang);
     { const fl = (this.props.follow ?? 5) / 10, on = this.mx > -5000 && fl > 0;

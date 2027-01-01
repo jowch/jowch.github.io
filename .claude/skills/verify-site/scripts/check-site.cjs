@@ -198,7 +198,12 @@ const checks = {
   async alive(b, base) {
     const { ctx, page } = await open(b, base + '/')
     // over 3 s: some shapes drift slowly, so a 1 s window can see almost no change. A frozen canvas changes by exactly 0.
-    await page.clock.runFor(1500); const a = await sample(page); await page.clock.runFor(3000); const c = await sample(page)
+    // it starts breathing right after the page loads: at 2.5 s the shape's outline has grown. It used to sit still for over 3 s
+    const reach = () => page.evaluate(() => { const cv = document.getElementById('art'), W = cv.width, d = cv.getContext('2d').getImageData(0, 0, W, cv.height).data; let r = 0
+      for (let y = 0; y < cv.height; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 1] - d[1] > 24) r = Math.max(r, Math.hypot(x - W / 2, y - cv.height / 2)); return r })
+    await page.clock.runFor(100); const r0 = await reach(); await page.clock.runFor(2400); const r1 = await reach()
+    ok('art: it starts breathing within 2.5 s of loading', r1 / r0 > 1.01, `outline ${r0.toFixed(0)} px, then ${r1.toFixed(0)} px`)
+    const a = await sample(page); await page.clock.runFor(3000); const c = await sample(page)
     ok('art: the canvas is drawn (lines on dark, not blank, not flooded)', a.lit > 0.01 && a.lit < 0.5, `lit ${(a.lit * 100).toFixed(1)}%`)
     ok('art: the lines keep moving', diff(a, c) > 0.1, `mean change ${diff(a, c).toFixed(2)} grey levels over 3 s`)
     await ctx.close()
