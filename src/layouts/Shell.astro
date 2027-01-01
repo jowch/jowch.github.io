@@ -66,7 +66,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
   </head>
   <body data-view={view}>
     <div class="stage" id="stage">
-      <canvas id="art" role="img" aria-label="Fine curved lines slowly bending from one pattern into the next. Drag across them to draw a shape."></canvas>
+      <canvas id="art" role="img" aria-label="Fine curved lines slowly bending from one pattern into the next. With a mouse, drag across them to draw a shape."></canvas>
 
       <div class="card" id="card" role="dialog" aria-label="Page" aria-hidden={view === 'home' ? 'true' : 'false'}>
         <a href="/" class="x" id="close" aria-label="Close">×</a>
@@ -191,7 +191,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       a:hover, a:focus-visible { color: var(--accent) }
       :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px }
       .stage { position: fixed; inset: 0; overflow: hidden }
-      #art { position: absolute; left: 0; top: 0; touch-action: none; cursor: crosshair }
+      #art { position: absolute; left: 0; top: 0; cursor: crosshair }
       .corner { position: absolute; font-size: 13.5px; color: var(--mut); z-index: 2 }
       .tl { left: var(--m); top: var(--m); width: 330px } .tl p { margin: 6px 0 0; line-height: 1.5 }
       .tl .name { font-size: 15px; color: var(--ink) } .name-h { margin: 0; font: inherit }
