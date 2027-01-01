@@ -5,7 +5,7 @@ class Shim { constructor(p){ this.props = p || {}; this.state = {}; } setState(o
 class LineArt extends Shim {
   constructor(p){
     super(p);
-    this.M = 360; this.t = 0; this.last = 0; this.ang = 0; this.spin = 0;
+    this.M = (p && p.points) || 360; this.t = 0; this.last = 0; this.ang = 0; this.spin = 0;
     this.mx = -9999; this.my = -9999; this.hx = -9999; this.hy = -9999;
     this.state = { playing: true, rule: '' };
     this.setCanvas = (el) => { this.cv = el; if (el) this.start(); };
@@ -153,6 +153,9 @@ class LineArt extends Shim {
   loop(){
     cancelAnimationFrame(this.raf);
     const f = (ts) => {
+      // about 60 frames a second at most: a frame less than 12 ms after the last drawn one is skipped,
+      // so a 120 Hz screen draws every other frame and a 60 Hz screen draws every frame
+      if (this.last && ts - this.last < 12) { this.raf = requestAnimationFrame(f); return; }
       if (!this.last) this.last = ts; const dt = Math.min(0.04, (ts - this.last) / 1000); this.last = ts;
       if (this.running()) { this.t += dt; const ch = this.props.change ?? 9, ls = this.strokes && this.strokes[this.strokes.length - 1], pend = ls && ls.end > this.keyT; if (this.drag) {} else if (pend) { if (this.t - ls.end > 3) this.newKey(); } else if (this.t - this.keyT > ch) this.newKey(); this.step(dt); }
       this.draw();

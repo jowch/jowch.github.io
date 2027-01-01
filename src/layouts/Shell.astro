@@ -132,7 +132,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         }
         let view = body.dataset.view, goal = place(view), moveArt = () => {}
         let pushedFromHome = false
-        const art = window.LineArt ? new window.LineArt({ lines: phone() ? 60 : 80 }) : null
+        const art = window.LineArt ? new window.LineArt(phone() ? { lines: 60, points: 180 } : { lines: 80 }) : null
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
           art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: '#0b0c0d' }, goal))
