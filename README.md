@@ -11,20 +11,20 @@ on every push to `main`.
 
 | To change | Edit |
 |---|---|
-| Research areas on the home page | [`src/data/research.yml`](src/data/research.yml) |
+| Research areas | [`src/data/research.yml`](src/data/research.yml) |
 | Publications | [`pubs.yml`](pubs.yml): add a `doi:` line, then `npm run pubs`. Papers without a DOI can be written out in full (title, authors, publisher, published) |
 | CV page (hidden until updated; restore by renaming `src/pages/_cv.astro` to `cv.astro` and re-adding the nav link) | [`src/data/cv.yml`](src/data/cv.yml) |
-| A project's landing page | [`src/content/projects/<name>.md`](src/content/projects) |
-| Colors and fonts | [`src/styles/global.css`](src/styles/global.css) |
+| A project's page | [`src/content/projects/<name>.md`](src/content/projects) |
+| A post | [`src/content/posts/<name>.md`](src/content/posts), with `title`, `line` and `date` |
+| Layout, colors and type | [`src/layouts/Shell.astro`](src/layouts/Shell.astro) |
 
 `npm run pubs` looks up any unresolved DOI on [Crossref](https://www.crossref.org)
 and fills in the title, authors, venue and year. CI runs it on every build too,
 so a bare DOI still appears on the site, but committing the resolved file keeps
 builds reproducible.
 
-Adding a project means adding one Markdown file to `src/content/projects/`; the
-projects index, the home page cards and the stack diagram pick it up from its
-frontmatter.
+Adding a project or a post means adding one Markdown file. The lists pick it up
+from its frontmatter, and Writing joins the menu with the first post.
 
 ## Project docs
 

@@ -6,10 +6,11 @@ description: How to prove that jowch.github.io (Jonathan Chen's Astro personal s
 # Verify jowch.github.io
 
 The site is static Astro, deployed to GitHub Pages from `main` by `.github/workflows/pages.yml`.
-Home, Research and Publications are one screen (`src/layouts/Shell.astro`): generative line art
-(`public/lineart.js`) fills the window, the frame sits in the four corners, and Research and
-Publications open on a glass card, each at its own URL. The 404 page uses the same shell, with a
-"Not found" card. Project pages (`/projects/*`) still use the older layout (`src/layouts/Base.astro`).
+Every page is one screen (`src/layouts/Shell.astro`): generative line art (`public/lineart.js`) fills
+the window, the frame sits in the four corners, and everything except home opens on a glass card at its
+own URL. The card widens to read one project or post. Projects are `src/content/projects/*.md`, posts are
+`src/content/posts/*.md`, and Writing joins the menu once there is a post. The 404 page uses the same
+shell. Only the hidden CV page still uses the older layout (`src/layouts/Base.astro`).
 
 ## Set up
 
@@ -28,7 +29,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   #
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
-`placement`, `drawing`, `touch`, `reducedMotion`, `theme`, `projects`. Every check runs with the device set to dark except `theme`. The file and link checks always run.
+`placement`, `drawing`, `touch`, `reducedMotion`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `theme`. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
@@ -39,11 +40,11 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 
 | Feature | Correct result | Reference the code didn't produce |
 |---|---|---|
-| Pages and links | Home, `/research/`, `/publications/`, `/projects/` and one page per `src/content/projects/*.md`, plus `404.html`. Every internal `href`/`src` and `#anchor` resolves in `dist/`. No `/cv/` page or link until the CV is updated (issue #3). | The file list in `src/content/projects/`. Links to `/<Name>.jl/` are other repos' docs on the same domain and are skipped. |
+| Pages and links | Home, `/research/`, `/publications/`, `/projects/` and one page per `src/content/projects/*.md`, plus `404.html`. Every internal `href`/`src` and `#anchor` resolves in `dist/`. No `/cv/` page or link until the CV is updated (issue #3). | The file list in `src/content/projects/`. Links to `/<Name>.jl/` and `/Endeavor/` are other repos' sites on the same domain and are skipped. |
 | Content | Publications lists every entry in `pubs.yml` that has a title and authors, newest first, with Jonathan's name highlighted in each author list. Research shows every area in `src/data/research.yml`, and every DOI it cites is in `pubs.yml`. | `pubs.yml` itself. To check an entry's metadata, open `https://doi.org/<doi>`. |
 | Not found | An unknown address returns HTTP 404 with the site's shell: the frame, the art, and a "Not found" card. No script errors. | GitHub Pages serves `404.html` for unknown paths. The script's server does the same. |
 | Navigation | A menu item opens the card at its own URL with the right title, and marks itself with `aria-current="page"`. Clicking the open item again, ×, or Esc closes it and returns to `/`. Closing a card opened from home steps back to that home history entry, so Back never reopens a closed card (Forward does). Switching from one card to the other replaces the history entry. After loading `/research/` directly and closing, Back reopens it. No script errors. | His choice of the "Corners" layout (2027-01-01). |
-| Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research and Publications, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
+| Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research, Publications, Projects and one open project, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
 | Card text and × | On Research and Publications, desktop and phone, the card's scrolling text area starts below the ×, so text never scrolls under it. | His report on 2027-01-01 that text scrolled under the close button. |
 | Art placement | Opening a card moves the art into the free space beside it, and closing brings it back to the centre. This holds with reduced motion too, where the art jumps instead of gliding. | His rule: keep the creature roomy, never cramped by the card. |
 | Art is alive | The canvas shows lines that stand out from the background (1% to 50% of pixels) and changes from second to second. | None. Look at the screenshots. |
@@ -52,7 +53,8 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Touch | Only the mouse draws. A finger drag on a phone does not change the shape, and the page does not scroll. Pen input is treated like touch. | His ask on 2027-01-01 at 05:00 UTC, after trying drawing on his phone: turn it off ("It's a bit weird"). |
 | Reduced motion | With `prefers-reduced-motion: reduce`, the art is drawn once and holds still. A drawing still replaces the shape, in one step, 3 s after the last stroke, and then holds. | The OS setting. |
 | Light and dark | A device set to light gets the light look: porcelain background (#e2e7eb), cobalt links, and coloured lines (cobalt into magenta, orange, green or red). Switching the device setting while the page is open switches the look with no reload, and the lines glide to the new colours. `?theme=light` or `?theme=dark` overrides the device. | His choices on 2027-01-01: "Prism" at 07:41 UTC and "Follow device" at 07:42 UTC. |
-| Project pages | Each loads with a heading and no script errors. | — |
+| Projects | Each page loads with a heading and no script errors. Opening a project from the list widens the card, adds a history entry and has its own URL. "All projects" and Back return to where you were, and closing lands on the home entry. `/projects/endeavor-mcp/` leads to Endeavor. | His pick of the widening card (2027-01-01 08:09 UTC); he found titles that drive the art "too loud". |
+| Type | The corners use 13.5 and 15 px. The open panel is the focus, so it is one step up: 17 px text, 24 px titles, 13.5 px notes. Articles use the panel's sizes, never their own. All in Geist, except code. | His notes: the panel was "incongruous with the main design", and larger is fine if "deliberate" (2027-01-01 08:10 and 08:15 UTC). |
 
 The script reads the engine's state only through the caption under the art (`#rule`). It reads
 "your drawing (N strokes) …" when a drawing is the current shape, and ends in "seed <n>" otherwise.

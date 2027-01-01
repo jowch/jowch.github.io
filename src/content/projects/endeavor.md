@@ -1,45 +1,23 @@
 ---
-name: Endeavor
-tagline: A Mac app with an AI agent beside a live Pluto notebook.
-summary: The all-in-one way in. Endeavor sets up Julia and the agent for you, and keeps your notebook and the conversation side by side.
-order: 4
-layer: agent
-language: Rust · macOS
-status: In development
-accent: '#e65a1e'
-logo: /projects/endeavor/icon.svg
-repo: https://github.com/jowch/Endeavor
-install:
-  label: Build from source
-  code: |
-    git clone https://github.com/jowch/Endeavor && cd Endeavor
-    scripts/helpers.sh && cargo build && cargo run
-related: [endeavor-mcp]
+title: Endeavor
+line: Analyze data with an AI agent, and keep a notebook you can check and rerun.
+order: 1
+links:
+  - { label: Website, href: 'https://jowch.github.io/Endeavor/' }
+  - { label: GitHub, href: 'https://github.com/jowch/Endeavor' }
 ---
 
-## Science first, setup never
+You ask in a chat. The agent writes and runs code in a live Julia or R notebook beside it, while you watch, edit and decide what runs.
 
-Endeavor is a native macOS app that puts a Claude Code agent next to a live
-Pluto.jl notebook. Ask a question in plain language; the agent writes and runs
-cells in the notebook beside it, and you see every step as real, rerunnable
-code.
+The chat is where you and the agent talk. The notebook is what you keep: every step of the analysis as code, with its result right next to it, so a colleague can read it, check it and run it again.
 
-On first launch it downloads and verifies Julia and Node.js and installs the
-agent adapter, so there's nothing to configure before you start.
+<figure>
+<img src="/projects/endeavor.webp" width="1600" height="1000" loading="lazy" alt="The Endeavor window: a chat about simulated coin flips on the left, and the notebook with its code and plot on the right" />
+<figcaption>The agent proposes a change to two cells. Nothing runs until you say so.</figcaption>
+</figure>
 
-## Local or remote
+It runs on your computer, on a server over ssh, or in a job on a cluster, next to your data.
 
-Work on your Mac, or connect to a Linux server or cluster node and run the
-notebook there, next to your data. The app installs its helper on the server
-for you.
+## Without the app
 
-## You stay in control
-
-By default the agent asks before running notebook code. Settings let you use
-your own Julia, load your personal Claude Code setup, or let new sessions run
-code without asking.
-
-## Already have a setup you like?
-
-[EndeavorMCP](/projects/endeavor-mcp/) is the same notebook tooling as a
-plugin for the agent you already use, with no app required.
+[EndeavorMCP](https://github.com/jowch/EndeavorMCP) is the same set of notebook tools as a plugin for an agent you already use. You watch the notebook in a browser instead of in the app.

@@ -37,7 +37,7 @@ function checkFiles() {
     for (const [, h] of src.replace(/<link rel="canonical"[^>]*>/g, '').matchAll(/\s(?:href|src)="([^"]+)"/g)) {
       let u = h.replace(/^https:\/\/jowch\.github\.io/, '')
       if (/^(https?:|mailto:|data:)/.test(u)) continue
-      if (/^\/[A-Z][\w.-]*\.jl\//.test(u)) continue // another repo's gh-pages docs, served under the same domain
+      if (/^\/([A-Z][\w.-]*\.jl|Endeavor)\//.test(u)) continue // another repo's gh-pages site, served under the same domain
       const [p, frag] = u.split('#'), target = p === '' ? f : path.join(DIST, p.startsWith('/') ? p : path.join(path.dirname(rel), p))
       const file = fs.existsSync(target) && fs.statSync(target).isDirectory() ? path.join(target, 'index.html') : target
       if (!fs.existsSync(file)) { bad.push(`${rel} -> ${h}`); continue }
@@ -154,17 +154,17 @@ const checks = {
     const xs = []
     for (const [label, opt] of [['desktop', {}], ['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }]]) {
       const got = {}
-      for (const v of ['', 'research/', 'publications/']) {
+      for (const v of ['', 'research/', 'publications/', 'projects/', 'projects/endeavor/']) {
         const { ctx, page } = await open(b, base + '/' + v, opt); await page.waitForTimeout(700)
-        got[v.replace('/', '') || 'home'] = await boxes(page)
+        got[v || 'home'] = await boxes(page)
         if (v) { // card text scrolls below the ×, never under it (PR 6)
           const o = await page.evaluate(() => { const x = document.getElementById('close').getBoundingClientRect(), c = document.querySelector('.card-scroll').getBoundingClientRect(); return { x: Math.round(x.bottom), text: Math.round(c.top) } })
           if (o.text < o.x) xs.push(`${label} ${v}: text area starts at ${o.text}px, × ends at ${o.x}px`)
         }
-        await page.screenshot({ path: path.join(OUT, `${label}-${(v || 'home').replace('/', '')}.png`) }); await ctx.close()
+        await page.screenshot({ path: path.join(OUT, `${label}-${(v || 'home').replace(/\/$/, '').replace('/', '-')}.png`) }); await ctx.close()
       }
-      const moved = ['name', 'menu', 'links', 'clock'].filter(k => JSON.stringify(got.home[k]) !== JSON.stringify(got.research[k]) || JSON.stringify(got.home[k]) !== JSON.stringify(got.publications[k]))
-      ok(`frame (${label}): name, menu, links and clock stay put across views`, !moved.length, moved.length ? moved.map(k => `${k}: ${JSON.stringify([got.home[k], got.research[k], got.publications[k]])}`).join('; ') : '')
+      const moved = Object.entries(got).flatMap(([v, g]) => Object.keys(g).filter(k => JSON.stringify(g[k]) !== JSON.stringify(got.home[k])).map(k => `${k} on ${v}: ${JSON.stringify([got.home[k], g[k]])}`))
+      ok(`frame (${label}): name, menu, links and clock stay put across views`, !moved.length, moved.join('; ') || `${Object.keys(got).length} views`)
     }
     ok('frame: card text starts below the × on desktop and phone', !xs.length, xs.join('; '))
   },
@@ -295,12 +295,48 @@ const checks = {
       await ctx.close()
     }
     ok('projects: every project page loads with a heading and no script errors', !bad.length, bad.join('; ') || `${slugs.length + 1} pages`)
+
+    const { ctx, page, errors } = await open(b, base + '/')
+    const at = () => page.evaluate(() => ({ path: location.pathname, pane: [...document.querySelectorAll('[data-pane]')].filter(e => !e.hidden).map(e => e.dataset.pane).join(), w: Math.round(document.getElementById('card').getBoundingClientRect().width), home: document.body.dataset.view === 'home' }))
+    const wait = () => page.waitForTimeout(800)
+    const len0 = await page.evaluate(() => history.length)
+    await page.click('.menu a[data-go=projects]'); await wait(); const list = await at()
+    await page.click('.row[href="/projects/endeavor/"]'); await wait(); const entry = await at()
+    ok('projects: opening one widens the card and gives it its own address', list.pane === 'projects' && entry.path === '/projects/endeavor/' && entry.pane === 'projects/endeavor' && entry.w > list.w + 100, `${list.w}px -> ${entry.w}px`)
+    await page.click('.up:not([hidden])'); await wait(); const up = await at()
+    ok('projects: "All projects" goes back to the list, and the card narrows again', up.path === '/projects/' && up.w === list.w, JSON.stringify(up))
+    await page.click('.row[href="/projects/ember/"]'); await wait(); await page.click('[data-pane="projects/ember"] a[href="/projects/endeavor/"]'); await wait(); const linked = await at()
+    await page.goBack(); await wait(); const back = await at()
+    ok('projects: a link from one project to another opens in the card, and Back returns', linked.pane === 'projects/endeavor' && back.pane === 'projects/ember', `${linked.path} then ${back.path}`)
+    await page.keyboard.press('Escape'); await wait(); const closed = await at(); await page.goForward(); await wait(); const fwd = await at()
+    ok('projects: closing a project returns to the home entry it was opened from', closed.home && closed.path === '/' && fwd.pane === 'projects', `history ${len0} -> ${await page.evaluate(() => history.length)}, Forward shows ${fwd.pane}`)
+    await page.goto(base + '/projects/endeavor-mcp/'); await page.waitForURL('**/projects/endeavor/')
+    ok('projects: the old EndeavorMCP address leads to Endeavor', (await at()).pane === 'projects/endeavor')
+    ok('projects: no script errors while moving around', !errors.length, errors.join('; ')); await ctx.close()
+  },
+
+  async type(b, base) {
+    // the corners stay small; the open panel is the focus, so it is one deliberate step up (his notes, 2027-01-01 08:10 and 08:15 UTC)
+    const roles = { corners: ['13.5px', '15px'], panel: ['13.5px', '17px', '24px'] }
+    for (const [label, opt] of [['desktop', {}], ['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }]]) {
+      const { ctx, page } = await open(b, base + '/projects/', opt)
+      const seen = await page.evaluate(() => { document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = false }); const out = { corners: {}, panel: {}, fonts: {} }
+        document.querySelectorAll('.stage *').forEach(e => { if (e.closest('pre, code') || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) return
+          const s = getComputedStyle(e), what = e.tagName.toLowerCase() + ' "' + e.textContent.trim().slice(0, 24) + '"'
+          out[e.closest('.card') ? 'panel' : 'corners'][s.fontSize] ||= what; if (!/Geist/.test(s.fontFamily)) out.fonts[s.fontFamily] = what }); return out })
+      for (const [role, allowed] of Object.entries(roles)) {
+        const sizes = Object.keys(seen[role]), odd = sizes.filter(k => !allowed.includes(k))
+        ok(`type (${label}): the ${role} use only ${allowed.join(', ')}`, sizes.length && !odd.length, odd.map(k => `${k} on ${seen[role][k]}`).join('; ') || sizes.join(' '))
+      }
+      ok(`type (${label}): all text outside code is Geist`, !Object.keys(seen.fonts).length, JSON.stringify(seen.fonts))
+      await ctx.close()
+    }
   },
 }
 
 // one image Jonathan can look at on his phone: every view on desktop and phone, plus the drawings
 async function proofSheet(browser) {
-  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change', 'desktop-notfound'], ['phone-home', 'phone-research', 'phone-publications', 'phone-after-touch']]
+  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-projects', 'desktop-projects-endeavor'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change', 'desktop-notfound'], ['phone-home', 'phone-research', 'phone-publications', 'phone-projects', 'phone-projects-endeavor', 'phone-after-touch']]
   // a screenshot left over from an earlier run (after --only, or a crash) would show an old build as current
   const fresh = p => fs.existsSync(p) && fs.statSync(p).mtimeMs >= START
   const img = f => { const p = path.join(OUT, f + '.png'); return fresh(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : `<figure style="width:200px;height:360px;border:1px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center"><figcaption>${f}<br>not run this time</figcaption></figure>` }

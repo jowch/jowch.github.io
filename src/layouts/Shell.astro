@@ -1,6 +1,6 @@
 ---
 // One-screen layout: the line art fills the window, the frame (name, menu, links, clock) never moves,
-// and Research and Publications open in a glass card. Every view is rendered on every page,
+// and every other page opens in a glass card, which widens to read a project or a post. Every view is rendered on every page,
 // so switching views is instant and each still has its own address.
 import '@fontsource-variable/geist'
 // the main text font starts downloading with the page instead of after the CSS is read
@@ -8,19 +8,13 @@ import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal
 import { readFile } from 'node:fs/promises'
 import { parse } from 'yaml'
 import { marked } from 'marked'
+import { getCollection, render } from 'astro:content'
 import { loadPubs, ME, type Pub } from '../lib/pubs'
 
-interface Props { view: 'home' | 'research' | 'publications' | 'notfound'; title?: string }
-const { view, title } = Astro.props
+// 'home', 'notfound', a list ('projects'), or one entry of a list ('projects/endeavor')
+interface Props { view: string }
+const { view } = Astro.props
 const SITE = 'Jonathan Chen'
-const fullTitle = title ? `${title} · ${SITE}` : SITE
-const descriptions = {
-  home: 'Jonathan Chen: PhD student at UCLA studying innate immunity and early bacterial surface sensing, and building tools for reproducible, interactive science.',
-  research: 'Research by Jonathan Chen at UCLA: antimicrobial peptides and innate immunity, and how bacteria sense a surface before forming a biofilm.',
-  publications: 'Publications by Jonathan Chen: papers on antimicrobial peptides, innate immunity and bacterial surface sensing.',
-  notfound: 'This page does not exist on Jonathan Chen\'s site.',
-}
-const description = descriptions[view]
 
 const pubs = await loadPubs()
 const byDoi = new Map(pubs.filter(p => p.doi).map(p => [p.doi, p]))
@@ -36,6 +30,32 @@ const menu = [
   { id: 'research', href: '/research/', label: 'Research' },
   { id: 'publications', href: '/publications/', label: 'Publications' },
 ]
+
+const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order)
+const posts = (await getCollection('posts')).sort((a, b) => +b.data.date - +a.data.date)
+const day = (d: Date) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
+const sections = [
+  { id: 'projects', label: 'Projects', up: 'All projects', about: 'Tools by Jonathan Chen for reproducible, interactive science.', items: projects },
+  { id: 'writing', label: 'Writing', up: 'All writing', about: 'Notes by Jonathan Chen on research and tools.', items: posts },
+].filter(s => s.items.length)
+menu.push(...sections.map(s => ({ id: s.id, href: `/${s.id}/`, label: s.label })))
+const entries = await Promise.all(sections.flatMap(s => s.items.map(async item => ({
+  view: `${s.id}/${item.id}`, section: s.id, ...item.data, date: 'date' in item.data ? day(item.data.date) : undefined, Content: (await render(item)).Content,
+}))))
+
+const about: Record<string, { title?: string; description: string }> = {
+  home: { description: 'Jonathan Chen: PhD student at UCLA studying innate immunity and early bacterial surface sensing, and building tools for reproducible, interactive science.' },
+  research: { title: 'Research', description: 'Research by Jonathan Chen at UCLA: antimicrobial peptides and innate immunity, and how bacteria sense a surface before forming a biofilm.' },
+  publications: { title: 'Publications', description: 'Publications by Jonathan Chen: papers on antimicrobial peptides, innate immunity and bacterial surface sensing.' },
+  notfound: { title: 'Not found', description: 'This page does not exist on Jonathan Chen\'s site.' },
+  ...Object.fromEntries(sections.map(s => [s.id, { title: s.label, description: s.about }])),
+  ...Object.fromEntries(entries.map(e => [e.view, { title: e.title, description: `${e.title}: ${e.line}` }])),
+}
+const titles = Object.fromEntries(Object.entries(about).map(([v, a]) => [v, a.title ? `${a.title} · ${SITE}` : SITE]))
+const { description } = about[view]
+const fullTitle = titles[view]
+const section = view.split('/')[0]
+const hid = (v: string) => 'h-' + v.replace('/', '-')
 
 // Long author lists are shortened to the first author, me and the last author
 function authors(p: Pub) {
@@ -86,12 +106,13 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/lineart.js" as="script" />
   </head>
-  <body data-view={view}>
+  <body data-view={view} data-reading={view.includes('/')}>
     <div class="stage" id="stage">
       <canvas id="art" role="img" aria-label="Fine curved lines slowly bending from one pattern into the next. With a mouse, drag across them to draw a shape."></canvas>
 
-      <div class="card" id="card" role="dialog" aria-labelledby={view === 'home' ? undefined : `h-${view}`} aria-hidden={view === 'home' ? 'true' : 'false'}>
+      <div class="card" id="card" role="dialog" aria-labelledby={view === 'home' ? undefined : hid(view)} aria-hidden={view === 'home' ? 'true' : 'false'}>
         <a href="/" class="x" id="close" aria-label="Close">×</a>
+        {sections.map(s => <a href={`/${s.id}/`} class="up" data-up={s.id} hidden={!view.startsWith(s.id + '/')}>{s.up}</a>)}
         <div class="card-scroll" tabindex="-1">
           <section data-pane="research" hidden={view !== 'research'}>
             <h1 id="h-research">Research</h1>
@@ -119,6 +140,29 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
               </div>
             ))}
           </section>
+          {sections.map(s => (
+            <section data-pane={s.id} hidden={view !== s.id}>
+              <h1 id={`h-${s.id}`}>{s.label}</h1>
+              {entries.filter(e => e.section === s.id).map(e => (
+                <a class="row" href={`/${e.view}/`}>
+                  <h2>{e.title}</h2>
+                  <p>{e.line}</p>
+                  {e.date && <p class="ve">{e.date}</p>}
+                </a>
+              ))}
+            </section>
+          ))}
+          {entries.map(e => (
+            <section data-pane={e.view} class="reading" hidden={view !== e.view}>
+              <article>
+                {e.date && <p class="ve">{e.date}</p>}
+                <h1 id={hid(e.view)}>{e.title}</h1>
+                <p class="lead">{e.line}</p>
+                {e.links.length > 0 && <p class="out">{e.links.map(l => <a class="u" href={l.href}>{l.label}</a>)}</p>}
+                <e.Content />
+              </article>
+            </section>
+          ))}
           <section data-pane="notfound" hidden={view !== 'notfound'}>
             <h1 id="h-notfound">Not found</h1>
             <p class="intro">There is no page at this address. Try <a href="/research/" data-go="research" class="u">Research</a> or <a href="/publications/" data-go="publications" class="u">Publications</a>.</p>
@@ -131,7 +175,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         <p>PhD student at UCLA. Innate immunity, bacteria on surfaces, and tools for reproducible science.</p>
       </header>
       <nav class="corner tr menu" aria-label="Main">
-        {menu.map(m => <a href={m.href} data-go={m.id} aria-current={view === m.id ? 'page' : undefined}>{m.label}</a>)}
+        {menu.map(m => <a href={m.href} data-go={m.id} aria-current={view === m.id ? 'page' : section === m.id ? 'true' : undefined}>{m.label}</a>)}
       </nav>
       <div class="corner bl links">{links.map(l => <a href={l.href}>{l.label}</a>)}</div>
       <div class="corner br clock" id="clock">Los Angeles</div>
@@ -141,7 +185,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
 
     <!-- loaded after the page's text so it never holds up the first paint -->
     <script is:inline src="/lineart.js"></script>
-    <script is:inline>
+    <script is:inline define:vars={{ titles }}>
       (() => {
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
         const card = document.getElementById('card')
@@ -151,8 +195,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           const W = innerWidth, H = innerHeight
           if (view === 'home') return fit({ CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }, H)
           if (phone()) return { CX: W * 0.74, CY: 108, R: 66 }
-          const free = W - Math.min(560, W * 0.46) - 48
-          return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * 0.32 }, H)
+          // keep in step with the card's widths in the styles below
+          const reading = view.includes('/'), free = W - (reading ? Math.min(760, W * 0.62) : Math.min(560, W * 0.46)) - 48
+          return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * (reading ? 0.38 : 0.32) }, H)
         }
         // the art must keep clear of the corner text (its lines reach a little past R, hence the 8%). Where it already does, it stays exactly where it was; otherwise it
         // moves up or down as little as it can, and shrinks only if moving isn't enough (short windows, or a phone keyboard
@@ -168,7 +213,6 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           return g
         }
         let view = body.dataset.view, goal = place(view), moveArt = () => {}
-        let pushedFromHome = false
         // the art's colours for each look. Light: cobalt lines that turn magenta, orange, green or rose across the shape, painted over each other so crossings stay clean
         const looks = {
           dark: { BG: '#0b0c0d', palettes: undefined, blend: undefined, alpha: undefined },
@@ -209,38 +253,52 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (art.still()) { art.step(0, true); art.draw() } else if (!art.running()) art.draw()
           })
         }
-        const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen', notfound: 'Not found · Jonathan Chen' }
-        const paths = { home: '/', research: '/research/', publications: '/publications/' }
-        const show = (v, push, focus = push) => {
-          const from = view; view = v; body.dataset.view = v; goal = place(v); moveArt()
+        const path = (v) => v === 'home' ? '/' : '/' + v + '/'
+        const viewAt = (p) => { const v = p.replace(/^\/|\/$/g, '') || 'home'; return v in titles ? v : 'notfound' }
+        // each history entry keeps its view, how many steps it is from the home entry it was opened from
+        // (0 if it wasn't), and whether its list is the entry just before it
+        const enter = (v, how, steps = 0, fromList = false) => history[how]({ v, steps, fromList }, '', how === 'pushState' ? path(v) : v === 'notfound' ? undefined : path(v))
+        const show = (v, focus) => {
+          const from = view; view = v; body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
+          const section = v.split('/')[0]
           card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
-          if (v === 'home') card.removeAttribute('aria-labelledby'); else card.setAttribute('aria-labelledby', 'h-' + v)
-          document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== v })
-          document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
+          if (v === 'home') card.removeAttribute('aria-labelledby'); else card.setAttribute('aria-labelledby', 'h-' + v.replace('/', '-'))
+          document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== v; if (p.hidden) p.querySelectorAll('video').forEach(m => m.pause()) })
+          document.querySelectorAll('.up').forEach(a => { a.hidden = !v.startsWith(a.dataset.up + '/') })
+          document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.dataset.go === section ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'))
           if (v !== 'home') card.querySelector('.card-scroll').scrollTop = 0
           document.title = titles[v]
-          if (push) history.pushState({ v }, '', paths[v])
           if (v !== 'home' && focus) card.querySelector('.card-scroll').focus({ preventScroll: true })
           // closing with the keyboard puts focus back on the menu item for the card that was open
-          if (v === 'home' && card.contains(document.activeElement)) (document.querySelector(`.menu a[data-go="${from}"]`) || document.querySelector('.name')).focus({ preventScroll: true })
+          if (v === 'home' && card.contains(document.activeElement)) (document.querySelector(`.menu a[data-go="${from.split('/')[0]}"]`) || document.querySelector('.name')).focus({ preventScroll: true })
         }
         // closing returns to the home entry the card was opened from, so Back doesn't reopen it
         const close = () => {
           if (view === 'home') return
-          if (pushedFromHome && history.state && history.state.v === view) history.back()
-          else show('home', true)
+          const { steps } = history.state || {}
+          if (steps) history.go(-steps); else { enter('home', 'pushState'); show('home') }
         }
-        document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey) return
-          e.preventDefault(); const v = a.dataset.go
+        const go = (v) => {
+          const { steps = 0, fromList = false } = history.state || {}
           if (v === 'home' || v === view) return close()
-          // home to a card adds a history entry; card to card replaces it, so closing always lands on home
-          if (view === 'home') { pushedFromHome = true; show(v, true) } else { show(v, false, true); history.replaceState({ v }, '', paths[v]) }
-        }))
-        document.getElementById('close').addEventListener('click', (e) => { e.preventDefault(); close() })
+          // from an entry back to its list: step back if the list is right behind it
+          if (fromList && view.startsWith(v + '/')) return history.back()
+          // opening a card from home, or an entry from anywhere, adds a history entry; switching between
+          // the menu's cards replaces it, so closing always lands on home
+          if (view === 'home') enter(v, 'pushState', 1)
+          else if (v.includes('/')) enter(v, 'pushState', steps && steps + 1, v.startsWith(view + '/'))
+          else enter(v, 'replaceState', steps)
+          show(v, true)
+        }
+        document.addEventListener('click', (e) => {
+          const a = e.target.closest && e.target.closest('a')
+          if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.origin !== location.origin) return
+          const v = viewAt(a.pathname); if (v === 'notfound') return   // another site under the same domain, such as a project's docs
+          e.preventDefault(); go(v)
+        })
         addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
-        addEventListener('popstate', (e) => { if (!(e.state && e.state.v !== 'home')) pushedFromHome = false; show((e.state && e.state.v) || ({ '/research/': 'research', '/publications/': 'publications' })[location.pathname.replace(/\/?$/, '/')] || 'home', false) })
-        history.replaceState({ v: view }, '')
+        addEventListener('popstate', (e) => show((e.state && e.state.v) || viewAt(location.pathname), false))
+        if (!history.state || history.state.v !== view) history.replaceState({ v: view, steps: 0 }, '')
         const clock = document.getElementById('clock')
         const tick = () => { clock.textContent = 'Los Angeles, ' + new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit' }) }
         tick(); setInterval(tick, 1000)
@@ -251,8 +309,12 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       :root { color-scheme: dark; --bg: #0b0c0d; --ink: #eef1f3; --ink-2: #c4cbd0; --mut: #8b959d; --dim: #5b656d; --accent: #f3c98b; --m: 48px;
         --text: #d9dee2; --intro: #aab3ba; --au: #7f8990; --ve: #7a848b; --rule: #1a1e21; --line: #3a4248; --scroll: #22272b;
         --card: rgba(11, 12, 13, .72); --card-edge: rgba(255, 255, 255, .07); --card-shadow: none;
-        /* one type scale: caption, small, body, heading, title. Weights: text 350, name/menu/titles 300, headings 300, page title 200 */
-        --t-xs: 12px; --t-s: 13.5px; --t-m: 15px; --t-l: 20px; --t-xl: 32px }
+        /* one type scale for the corners and the card: caption, small, text, page title. Inside the card, headings are set
+           apart by colour and weight, not size, the way the name sits over the line about me */
+        --t-s: 13.5px; --t-m: 15px; /* the corners: small, they stay in the background */
+        --p-text: 17px; --p-title: 24px; /* the open panel: one step up, it is what you came to read. Its notes use --t-s */
+        /* projects and posts: the widened card, and its text column. Figures use the card's full inner width */
+        --read: min(760px, 62vw); --wide: calc(var(--read) - 96px); --col: min(560px, var(--wide)) }
       /* light look (porcelain, cobalt accents), shown when the device is set to light; the colours of the art are in the script */
       :root[data-theme='light'] { color-scheme: light; --bg: #e2e7eb; --ink: #0f1a24; --ink-2: #26343f; --mut: #4f5d69; --dim: #8893a0; --accent: #2346c8;
         --text: #1f2c37; --intro: #3a4855; --au: #52606c; --ve: #52606c; --rule: rgba(15, 26, 36, .09); --line: rgba(15, 26, 36, .28); --scroll: rgba(15, 26, 36, .18);
@@ -274,19 +336,36 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .card { position: absolute; top: 112px; bottom: 88px; right: var(--m); width: min(560px, 46vw); z-index: 3;
         background: var(--card); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         border: 1px solid var(--card-edge); box-shadow: var(--card-shadow); border-radius: 14px; overflow: hidden;
-        transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1) }
+        transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), width .6s cubic-bezier(.2, .7, .2, 1) }
+      body[data-reading='true'] .card { width: var(--read) }
       body[data-view='home'] .card { opacity: 0; transform: translateX(24px); pointer-events: none; visibility: hidden; transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), visibility 0s .55s }
       .card-scroll { position: absolute; inset: 56px 0 0; overflow-y: auto; padding: 4px 48px 36px; -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 28px), transparent); scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; overscroll-behavior: contain }
-      .x { position: absolute; right: 14px; top: 10px; z-index: 1; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--mut) }
-      .card h1 { font-size: var(--t-xl); font-weight: 200; color: var(--ink); margin: 0 0 8px }
-      .card h2 { font-size: var(--t-l); font-weight: 300; color: var(--ink); margin: 36px 0 8px }
+      .x { position: absolute; right: 14px; top: 10px; z-index: 1; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: var(--p-title); color: var(--mut) }
+      .card { font-size: var(--p-text) }
+      .card h1 { font-size: var(--p-title); font-weight: 300; line-height: 1.4; color: var(--ink); margin: 0 0 8px }
+      .card h2 { font-size: var(--p-text); font-weight: 400; color: var(--ink); margin: 36px 0 6px }
       .card .intro, .area > p { color: var(--intro); margin: 0 0 6px }
-      .pub { padding: 18px 0; border-top: 1px solid var(--rule) } .pub.mini { padding: 12px 0 }
-      .pub h3 { font-size: var(--t-m); font-weight: 300; line-height: 1.45; margin: 0 0 6px; color: var(--ink) }
+      .pub { padding: 18px 0; border-top: 1px solid var(--rule) } .pub.mini { padding: 12px 0 } .pub.mini h3 { font-size: var(--t-s); color: var(--ink-2) }
+      .pub h3 { font-size: var(--p-text); font-weight: 300; line-height: 1.45; margin: 0 0 6px; color: var(--ink) }
       .pub .au { font-size: var(--t-s); color: var(--au); margin: 0 } .pub .me { color: var(--text); font-weight: 450 }
-      .pub .ve { font-size: var(--t-xs); line-height: 1.4; color: var(--ve); margin: 6px 0 0; font-variant-numeric: tabular-nums }
+      .pub .ve { font-size: var(--t-s); line-height: 1.4; color: var(--ve); margin: 6px 0 0; font-variant-numeric: tabular-nums }
       .pub .go { position: relative; color: var(--ink-2); border-bottom: 1px solid var(--line) }
       .pub .go::after { content: ''; position: absolute; inset: -14px -12px }  /* 44 px tap area, no visual change */ .pub .go:hover, .pub .go:focus-visible { color: var(--accent); border-color: currentColor }
+      .up { position: absolute; left: 48px; top: 10px; z-index: 1; line-height: 40px; font-size: var(--t-s); color: var(--mut) } .up[hidden] { display: none }
+      .row { display: block; padding: 20px 0; border-top: 1px solid var(--rule) } .card h1 + .row { margin-top: 16px }
+      .card .row h2 { margin: 0 0 4px; transition: color .2s } .row p { margin: 0; color: var(--intro) } .card .ve { font-size: var(--t-s); color: var(--ve); margin: 6px 0 0 }
+      .row:hover h2, .row:focus-visible h2 { color: var(--accent) }
+      /* the column is laid out at its final width and pinned to the card's right edge, so the text holds still while the card widens */
+      .reading:not([hidden]) { display: flex; justify-content: flex-end; animation: arrive .4s ease .2s both }
+      .reading article { flex: none; width: var(--col); margin-right: calc((var(--wide) - var(--col)) / 2); padding-bottom: 36px; line-height: 1.7; color: var(--intro) }
+      .reading h1 { margin-bottom: 4px } .reading .lead { color: var(--ink-2); margin: 0 }
+      .reading .out { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0 32px } .reading article > p { margin-bottom: 18px }
+      .reading article > p > a { color: var(--ink); border-bottom: 1px solid var(--line) } .reading article > p > a:hover { color: var(--accent); border-color: currentColor }
+      .reading figure { margin: 32px calc((var(--col) - var(--wide)) / 2) } .reading img, .reading video { display: block; width: 100%; height: auto; border-radius: 10px } .reading figcaption { font-size: var(--t-s); color: var(--mut); margin-top: 10px }
+      .reading pre { overflow-x: auto; font-size: var(--t-s); line-height: 1.6; padding: 14px 18px; border: 1px solid var(--rule); border-radius: 8px } .reading code { font-size: .88em }
+      @keyframes arrive { from { opacity: 0 } }
+      /* the widened card reaches under the line about me on narrower windows */
+      @media (max-width: 1279px) { body[data-reading='true'] .tl p { visibility: hidden } }
       body[data-view='notfound'] .card { bottom: auto; height: 240px }
       .card .u { color: var(--ink); border-bottom: 1px solid var(--line) } .card .u:hover { color: var(--accent); border-color: currentColor }
       @media (max-width: 719px) {
@@ -300,9 +379,11 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         .card { top: 190px; bottom: calc(96px + env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; border-radius: 16px }
         body[data-view='home'] .card { transform: translateY(40px) }
         .card-scroll { top: 50px; padding: 2px 22px 28px }
-        :root { --t-xl: 26px }
+        :root { --read: 100%; --wide: 100%; --col: 100% }
+        body[data-reading='true'] .card { width: auto } .reading article { margin-right: 0 } .reading figure { margin-inline: 0 }
+        .up { left: 22px }
       }
-      @media (prefers-reduced-motion: reduce) { .card { transition: none } }
+      @media (prefers-reduced-motion: reduce) { .card { transition: none } .reading:not([hidden]) { animation: none } }
     </style>
   </body>
 </html>
