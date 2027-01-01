@@ -22,7 +22,7 @@ Publications open on a glass card, each at its own URL. Project pages (`/project
 
 ```
 npm run build
-node .claude/skills/verify-site/scripts/check-site.cjs            # about 90 s, exits 1 on any failure
+node .claude/skills/verify-site/scripts/check-site.cjs            # 1.5 to 2 minutes, exits 1 on any failure
 node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   # one group while you fix it
 ```
 
