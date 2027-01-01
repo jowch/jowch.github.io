@@ -330,7 +330,14 @@ const checks = {
       await page.evaluate(([l, p]) => theArt.density(l, p), want[from].split(' x ').map(Number))
       await page.setViewportSize(size[to]); await page.waitForTimeout(200); await page.clock.runFor(3000); const end = await counts(), a = await sample(page)
       ok(`fold (${look}): ${from} to ${to} changes the number of lines without a reload`, start === want[from] && end === want[to] && a.lit > 0.01 && !errors.length, `${start} -> ${end} ${errors.join(' | ')}`)
-      ok(`fold (${look}): ${from} to ${to} keeps the total light steady at the switch`, Math.abs(d1 / d0 - 1) < 0.15, `after/before ${(d1 / d0).toFixed(2)}`); await ctx.close()
+      ok(`fold (${look}): ${from} to ${to} keeps the total light steady at the switch`, Math.abs(d1 / d0 - 1) < 0.15, `after/before ${(d1 / d0).toFixed(2)}`)
+      // switch back with still shapes: how far the lines are from where they will settle, in units of the art's radius.
+      // Ring shapes are left out, because their turn depends on the number of lines and they move a little (0.19) even when right
+      const far = await page.evaluate(([l, p, l0, p0]) => [12, 26, 9, 34, 1, 2, 3, 4, 5, 6].map(s => { Date.now = () => s * 7919
+        theArt.density(l0, p0); theArt.key = theArt.prevKey = theArt.makeKey(); if (theArt.key.law === 'ring') return -1
+        theArt.step(0, true); theArt.density(l, p); const was = theArt.cur.map(c => c.slice()); theArt.step(0, true)
+        return Math.max(...theArt.cur.map((c, j) => { let m = 0; for (let i = 0; i < c.length; i += 2) m = Math.max(m, Math.hypot(c[i] - was[j][i], c[i + 1] - was[j][i + 1])); return m })) }).filter(v => v >= 0), [...want[from].split(' x '), ...want[to].split(' x ')].map(Number))
+      ok(`fold (${look}): ${to} to ${from} keeps the shape's outline`, far.length >= 3 && Math.max(...far) < 0.15, `farthest point moves ${Math.max(...far).toFixed(2)} of the radius, ${far.length} shapes`); await ctx.close()
     }
   },
 

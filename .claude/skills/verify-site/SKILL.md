@@ -23,13 +23,13 @@ shell. Only the hidden CV page still uses the older layout (`src/layouts/Base.as
 
 ```
 npm run build
-node .claude/skills/verify-site/scripts/check-site.cjs            # 1.5 to 2 minutes, exits 1 on any failure
+node .claude/skills/verify-site/scripts/check-site.cjs            # 2 to 3 minutes, exits 1 on any failure
 node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   # one group while you fix it
 ```
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
-`placement`, `drawing`, `touch`, `reducedMotion`, `renderer`, `fold`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `theme` and `airy`, which cover both looks. The file and link checks always run.
+`placement`, `drawing`, `touch`, `reducedMotion`, `renderer`, `fold`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `renderer`, `fold`, `airy` and `theme`, which cover both looks. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
