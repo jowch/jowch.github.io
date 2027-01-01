@@ -72,7 +72,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <script is:inline>
-      // experiment: ?theme=frost|haze|film (or ?theme=dark) picks a look and remembers it for this tab
+      // experiment: ?theme=frost|haze|film|glaze|prism|enamel (or ?theme=dark) picks a look and remembers it for this tab
       (() => { try { const q = new URLSearchParams(location.search).get('theme'); if (q) sessionStorage.theme = q; const t = sessionStorage.theme; if (t && t !== 'dark') document.documentElement.dataset.theme = t } catch (e) {} })()
     </script>
     <script is:inline src="/lineart.js"></script>
@@ -150,6 +150,10 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           frost: { BG: '#e2e7eb', blend: 'multiply', alpha: 1.05, palettes: [[[34,62,150],[22,112,150]], [[58,48,130],[34,92,160]], [[18,70,110],[90,70,150]], [[30,90,140],[20,50,100]]] },
           haze: { BG: '#b9c1cb', blend: 'lighter', alpha: 0.4, palettes: [[[255,255,255],[214,232,246]], [[250,252,255],[226,220,246]], [[236,246,255],[255,255,255]]] },
           film: { BG: '#ebecef', blend: 'multiply', alpha: 1, palettes: [[[0,190,225],[245,50,160]], [[255,150,20],[110,60,240]], [[245,60,120],[0,200,190]], [[120,220,40],[60,90,250]]] },
+          // Frost's porcelain and blue with Film's colour, three ways
+          glaze: { BG: '#e2e7eb', blend: 'multiply', alpha: 1.05, palettes: [[[30,60,200],[230,40,150]], [[30,60,200],[255,110,40]], [[30,60,200],[0,170,190]], [[60,40,210],[230,50,110]]] },
+          prism: { BG: '#e2e7eb', blend: 'source-over', alpha: 1.1, palettes: [[[35,70,210],[225,45,160]], [[0,150,210],[120,60,230]], [[35,70,210],[245,110,40]], [[0,165,170],[70,60,220]]] },
+          enamel: { BG: '#e2e7eb', blend: 'darken', alpha: 1.6, palettes: [[[20,70,220],[235,30,130]], [[0,140,220],[250,100,20]], [[90,40,230],[0,170,160]], [[20,70,220],[200,40,220]]] },
         }
         const look = looks[document.documentElement.dataset.theme] || { BG: '#0b0c0d' }
         const art = window.LineArt ? new window.LineArt(Object.assign({ lines: phone() ? 60 : 80 }, look)) : null
@@ -217,8 +221,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         --card: rgba(11, 12, 13, .72); --card-edge: rgba(255, 255, 255, .07); --card-shadow: none;
         /* one type scale: caption, small, body, heading, title. Weights: text 350, name/menu/titles 300, headings 300, page title 200 */
         --t-xs: 12px; --t-s: 13.5px; --t-m: 15px; --t-l: 20px; --t-xl: 32px }
-      /* light theme experiments, picked with ?theme=frost|haze|film (kept for the session) */
-      :root[data-theme='frost'] { color-scheme: light; --bg: #e2e7eb; --ink: #0f1a24; --ink-2: #26343f; --mut: #4f5d69; --dim: #8893a0; --accent: #2346c8;
+      /* light theme experiments, picked with ?theme=frost|haze|film|glaze|prism|enamel (kept for the session) */
+      :root[data-theme='frost'], :root[data-theme='glaze'], :root[data-theme='prism'], :root[data-theme='enamel'] { color-scheme: light; --bg: #e2e7eb; --ink: #0f1a24; --ink-2: #26343f; --mut: #4f5d69; --dim: #8893a0; --accent: #2346c8;
         --text: #1f2c37; --intro: #3a4855; --au: #52606c; --ve: #52606c; --rule: rgba(15, 26, 36, .09); --line: rgba(15, 26, 36, .28); --scroll: rgba(15, 26, 36, .18);
         --card: rgba(240, 244, 247, .6); --card-edge: rgba(255, 255, 255, .75); --card-shadow: 0 24px 60px -30px rgba(30, 50, 70, .35) }
       :root[data-theme='haze'] { color-scheme: light; --bg: #b9c1cb; --ink: #0b1118; --ink-2: #1c2631; --mut: #2f3b47; --dim: #5a6774; --accent: #f6f9fc;
