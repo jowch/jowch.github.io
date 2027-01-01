@@ -198,7 +198,12 @@ const checks = {
   async alive(b, base) {
     const { ctx, page } = await open(b, base + '/')
     // over 3 s: some shapes drift slowly, so a 1 s window can see almost no change. A frozen canvas changes by exactly 0.
-    await page.clock.runFor(1500); const a = await sample(page); await page.clock.runFor(3000); const c = await sample(page)
+    // it starts breathing right after the page loads: at 2.5 s the shape's outline has grown. It used to sit still for over 3 s
+    const reach = () => page.evaluate(() => { const cv = document.getElementById('art'), W = cv.width, d = cv.getContext('2d').getImageData(0, 0, W, cv.height).data; let r = 0
+      for (let y = 0; y < cv.height; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 1] - d[1] > 24) r = Math.max(r, Math.hypot(x - W / 2, y - cv.height / 2)); return r })
+    await page.clock.runFor(100); const r0 = await reach(); await page.clock.runFor(2400); const r1 = await reach()
+    ok('art: it starts breathing within 2.5 s of loading', r1 / r0 > 1.01, `outline ${r0.toFixed(0)} px, then ${r1.toFixed(0)} px`)
+    const a = await sample(page); await page.clock.runFor(3000); const c = await sample(page)
     ok('art: the canvas is drawn (lines on dark, not blank, not flooded)', a.lit > 0.01 && a.lit < 0.5, `lit ${(a.lit * 100).toFixed(1)}%`)
     ok('art: the lines keep moving', diff(a, c) > 0.1, `mean change ${diff(a, c).toFixed(2)} grey levels over 3 s`)
     await ctx.close()
@@ -278,6 +283,26 @@ const checks = {
     ok('reduced motion: a drawing replaces the shape in one step at 3 s, then holds', !/^your drawing/.test(r1) && /^your drawing \(1 stroke\)/.test(r2) && diff(c, d1) < 0.05 && diff(d1, d2) > 0.3 && diff(d2, d3) < 0.05, `${r2.slice(0, 40)} · changes ${diff(c, d1).toFixed(2)} / ${diff(d1, d2).toFixed(2)} / ${diff(d2, d3).toFixed(2)}`)
     await page.screenshot({ path: path.join(OUT, 'reduced-motion-drawing.png') })
     await ctx.close()
+  },
+
+  async airy(b, base) {
+    // "fine and airy, never a solid mass": four shapes that used to fill in to a solid core, by seed, in both looks.
+    // For each, the mean of the fullest 2% of 5 px patches, as a share of full contrast (1 = solid white, or solid ink in light).
+    // Each limit sits between the halfway version he asked for and the old art, whose worst shape scored 0.96 in dark and 0.62 (desktop) or 0.77 (phone) in light
+    const fullest = p => p.evaluate(() => {
+      const cv = document.getElementById('art'), W = cv.width, d = cv.getContext('2d').getImageData(0, 0, W, cv.height).data, n = Math.round(5 * W / innerWidth), v = []
+      for (let y = 0; y + n <= cv.height; y += n) for (let x = 0; x + n <= W; x += n) { let m = 0
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = ((y + j) * W + x + i) * 4; m += Math.max(Math.abs(d[q] - d[0]), Math.abs(d[q+1] - d[1]), Math.abs(d[q+2] - d[2])) }
+        m /= n * n * 255; if (m > 0.02) v.push(m) }
+      v.sort((a, b) => b - a); const top = v.slice(0, Math.ceil(v.length * 0.02)); return top.length ? top.reduce((a, c) => a + c) / top.length : 0 })
+    for (const [look, limits] of [['dark', [0.86, 0.86]], ['light', [0.59, 0.65]]]) for (const [label, opt, limit = limits[+(label !== 'desktop')]] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone, card open', devices['iPhone 13']]]) {
+      const got = await Promise.all([12, 26, 9, 34].map(async k => {
+        const ctx = await b.newContext({ ...opt, colorScheme: look, reducedMotion: 'reduce' }), page = await ctx.newPage()
+        await page.addInitScript(t => { Date.now = () => t }, k * 7919); await page.goto(base + (label === 'desktop' ? '/' : '/research/'))
+        const top = await fullest(page); if (k === 12 && label === 'desktop') await page.screenshot({ path: path.join(OUT, `airy-${look}.png`) })
+        await ctx.close(); return top }))
+      ok(`airy (${look}, ${label}): no shape fills in to a solid mass`, Math.max(...got) <= limit && Math.min(...got) > 0.1, `fullest patches ${got.map(v => v.toFixed(2)).join(' ')}, limit ${limit}`)
+    }
   },
 
   async theme(b, base) {

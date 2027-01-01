@@ -29,7 +29,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   #
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
-`placement`, `drawing`, `touch`, `reducedMotion`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `theme`. The file and link checks always run.
+`placement`, `drawing`, `touch`, `reducedMotion`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `theme` and `airy`, which cover both looks. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
@@ -47,7 +47,8 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research, Publications, Projects and one open project, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
 | Card text and × | On Research and Publications, desktop and phone, the card's scrolling text area starts below the ×, so text never scrolls under it. | His report on 2027-01-01 that text scrolled under the close button. |
 | Art placement | Opening a card moves the art into the free space beside it, and closing brings it back to the centre. This holds with reduced motion too, where the art jumps instead of gliding. | His rule: keep the creature roomy, never cramped by the card. |
-| Art is alive | The canvas shows lines that stand out from the background (1% to 50% of pixels) and changes from second to second. | None. Look at the screenshots. |
+| Art is alive | The canvas shows lines that stand out from the background (1% to 50% of pixels) and changes from second to second. It starts breathing as soon as the page loads, and its outline has grown by over 1% at 2.5 s. | His note of 2027-01-01, 09:02 UTC, that the first breath came too slowly. For the rest, none. Look at the screenshots. |
+| Art is airy | Four shapes that used to fill in to a solid core stay open, in both looks, on desktop and in the small art beside an open card on a phone. Their densest places keep a soft glow (dark) or full colour (light), but don't clip to one flat patch. The check averages the fullest 2% of 5 px patches against a limit for each view. | His rule: lines are fine and airy, never a solid mass. He asked for the fix on 2027-01-01 at 07:50 UTC, and at 08:59 UTC for a halfway version that keeps some brightness. |
 | Shape timing | The first shape holds for 9 s, then a new one starts. No 50 ms step is more than 2× the steps around it. | His rule: transitions are seamless, with no skips or snaps. |
 | Drawing | A drag on the art becomes the next shape 3 s after the last stroke ends. Each new stroke restarts the 3 s wait, and all strokes drawn before the change are used together (the test draws a smiley: two eyes and a mouth). Leaving a drawing 9 s later fades smoothly, with no pop in brightness. A drag that starts on the card or a link does not draw. | His rules of 02:32, 03:00 and 03:21 UTC on 2027-01-01. A drawn circle should come back as a ring, and the smiley as two eyes and a mouth. |
 | Touch | Only the mouse draws. A finger drag on a phone does not change the shape, and the page does not scroll. Pen input is treated like touch. | His ask on 2027-01-01 at 05:00 UTC, after trying drawing on his phone: turn it off ("It's a bit weird"). |
@@ -80,6 +81,7 @@ What to open, from `/tmp/site-check/` (all of them are also in `proof-sheet.png`
 - `desktop-drawing-circle.png` shows a ring. `desktop-drawing-smiley.png` shows two eyes and a mouth as separate marks.
 - `reduced-motion-drawing.png`: the drawn circle as a ring, drawn in one step.
 - `light-home.png`, `light-research.png`: the light look. Porcelain background, coloured lines that stay fine and airy, and cobalt for the current menu item.
+- `airy-dark.png`, `airy-light.png`: one of the densest shapes. Single lines are visible all the way to the middle, and it is never a flat white or flat coloured patch.
 - `desktop-mid-change.png`: a shape part-way through a change. Lines should be bent between shapes, not cross-faded.
 
 For motion, record it in real time and read the contact sheet frame by frame. Watch the mp4 if your tools can play video.
