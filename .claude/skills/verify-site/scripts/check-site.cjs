@@ -16,20 +16,8 @@ const BG = [11, 12, 13] // #0b0c0d
 const results = []
 const ok = (name, pass, detail = '') => { results.push({ name, pass, detail }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ·  ' + detail : ''}`) }
 
-// ---------- static server for dist/, the way GitHub Pages serves it ----------
-function serve() {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }
-  const srv = http.createServer((req, res) => {
-    let p = decodeURIComponent(req.url.split(/[?#]/)[0]), f = path.join(DIST, p)
-    if (fs.existsSync(f) && fs.statSync(f).isDirectory()) {
-      if (!p.endsWith('/')) { res.writeHead(301, { Location: p + '/' }); return res.end() }
-      f = path.join(f, 'index.html')
-    }
-    if (!fs.existsSync(f)) { res.writeHead(404, { 'content-type': 'text/html' }); return res.end(fs.readFileSync(path.join(DIST, '404.html'))) }
-    res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f))
-  })
-  return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)))
-}
+const { serve: serveDir } = require('./serve-dist.cjs')
+const serve = () => serveDir(DIST)
 
 // ---------- checks that need no browser ----------
 function checkFiles() {
@@ -334,6 +322,9 @@ async function proofSheet(browser) {
   await proofSheet(browser)
   await browser.close(); srv.close()
   const failed = results.filter(r => !r.pass)
+  // machine-readable results, for proof-report.cjs
+  let commit = ''; try { commit = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() } catch (_) {}
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ commit, dist: DIST, started: new Date(START).toISOString(), only: ONLY, finished: new Date().toISOString(), results }, null, 2))
   console.log(`\n${results.length - failed.length} of ${results.length} checks passed. Screenshots in ${OUT}, all of them on one page in proof-sheet.png`)
   process.exit(failed.length ? 1 : 0)
 })()
