@@ -223,32 +223,69 @@ class LineArt extends Shim {
       }
     }
   }
+  makeRoom(){
+    // keep the art airy: where lines crowd together, each one is drawn fainter, so a crossing never fills in.
+    // The ink in every small patch (6 px) is added up; lines fade once a patch holds more than it has room for.
+    // Dense places still look denser, just never solid. Drawings are left alone: their ribbon is meant to read as a stroke
+    const N = this.N, M = this.M, M2 = M * 2;
+    let snap = this.still(); if (!this.fade || this.fade.length !== N * M) { this.fade = new Float32Array(N * M).fill(1); snap = true; }
+    // the fade eases toward its target, so it needn't be worked out every frame: every other one while things move,
+    // every fourth once the shape has settled
+    const calm = this.wDone && !(this.hs > 0.01) && this.R === this.roomR; this.roomR = this.R;
+    if (!snap && (this.roomN = (this.roomN || 0) + 1) % (calm ? 4 : 2)) return;
+    const dt = this.t - (this.roomT ?? this.t), ease = snap ? 1 : 1 - Math.exp(-dt * 10); this.roomT = this.t;
+    const k = this.R / 6, half = Math.ceil(1.4 * k + 40), G = 2 * half + 2, top = G - 1.001, width = 0.8 * k / 6;
+    // light lines are painted over each other, not added up, so they can sit closer before they fill in
+    const room = this.props.blend === 'source-over' ? 1.2 : 0.85;
+    if (!this.ink || this.ink.length < G * G) this.ink = new Float32Array(G * G); else this.ink.fill(0);
+    const ink = this.ink, fade = this.fade;
+    for (let j = 0; j < N; j++) {
+      const p = this.cur[j], br = this.bri[j]; let px = p[M2 - 2], py = p[M2 - 1];
+      for (let i = 0; i < M; i++) {
+        const x = p[2*i], y = p[2*i+1], dx = x - px, dy = y - py, w = Math.sqrt(dx*dx + dy*dy) * width * br[i];
+        const gx = Math.min(top, Math.max(0, (x + px) / 2 * k + half)), gy = Math.min(top, Math.max(0, (y + py) / 2 * k + half)), ix = gx | 0, iy = gy | 0, fx = gx - ix, fy = gy - iy, q = iy * G + ix;
+        ink[q] += w * (1 - fx) * (1 - fy); ink[q+1] += w * fx * (1 - fy); ink[q+G] += w * (1 - fx) * fy; ink[q+G+1] += w * fx * fy; px = x; py = y;
+      }
+    }
+    for (let j = 0; j < N; j++) {
+      const p = this.cur[j], o = j * M, keep = this.dim[j] ** 3; // cubed, so a drawing that is leaving loses its exception before its lines can bunch up
+      for (let i = 0; i < M; i++) {
+        const gx = Math.min(top, Math.max(0, p[2*i] * k + half)), gy = Math.min(top, Math.max(0, p[2*i+1] * k + half)), ix = gx | 0, iy = gy | 0, fx = gx - ix, fy = gy - iy, q = iy * G + ix;
+        const d = (ink[q] * (1 - fx) + ink[q+1] * fx) * (1 - fy) + (ink[q+G] * (1 - fx) + ink[q+G+1] * fx) * fy;
+        let v = 1; if (d > room) { const h = Math.sqrt(room / d); v = h * Math.sqrt(h); v += (1 - v) * keep; }
+        fade[o + i] += (v - fade[o + i]) * ease;
+      }
+    }
+  }
   draw(){
     const ctx = this.ctx; if (!ctx || !this.cur) return;
+    this.makeRoom();
     ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = this.BG; ctx.fillRect(0, 0, this.W, this.H);
     ctx.globalCompositeOperation = this.props.blend || 'lighter'; ctx.lineWidth = 0.8; ctx.lineJoin = 'round';
     const R = this.R, ca = Math.cos(this.ang), sa = Math.sin(this.ang), M = this.M;
     for (let j = 0; j < this.N; j++) {
       const p = this.cur[j], c = this.col[j];
       const rgb = (c[0]|0) + ',' + (c[1]|0) + ',' + (c[2]|0), dim = this.dim[j], br = this.bri[j];
-      // each point has a visibility (br). A line whose visibility is even is one stroke with a continuous alpha;
-      // otherwise it is drawn in short runs, each with its own alpha, so brightness never steps
-      let mn = 1, mxb = 0; for (let i = 0; i < M; i++) { const v = br[i]; if (v < mn) mn = v; if (v > mxb) mxb = v; }
+      // each point has a visibility: how far a drawing's pen is down there (br) times the room it has (fade)
+      const V = this.al || (this.al = new Float32Array(M)), o = j * M; let mn = 1, mxb = 0; for (let i = 0; i < M; i++) { const v = V[i] = br[i] * this.fade[o + i]; if (v < mn) mn = v; if (v > mxb) mxb = v; }
       if (mxb < 0.004) continue;
       // screen positions, worked out once per point
       const S = this.scr || (this.scr = new Float64Array(M * 2)), CX = this.CX, CY = this.CY;
       for (let q = 0; q < 2 * M; q += 2) { S[q] = CX + (p[q] * ca - p[q+1] * sa) * R; S[q+1] = CY + (p[q] * sa + p[q+1] * ca) * R; }
       const A = (0.42 * (1 - dim) + 0.34 * dim) * (this.props.alpha ?? 1);
-      const run = (i0, i1, al) => {
-        ctx.strokeStyle = 'rgba(' + rgb + ',' + al.toFixed(4) + ')'; ctx.beginPath();
+      const ink = (al) => { ctx.strokeStyle = 'rgba(' + rgb + ',' + al.toFixed(4) + ')'; ctx.beginPath(); };
+      const run = (i0, i1) => {
         const im = (i0 - 1 + M) % M; let px = S[2 * im], py = S[2 * im + 1], cx = S[2 * (i0 % M)], cy = S[2 * (i0 % M) + 1];
         ctx.moveTo((px + cx) / 2, (py + cy) / 2);
         for (let i = i0; i < i1; i++) { const q = ((i + 1) % M) * 2, nx = S[q], ny = S[q + 1]; ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2); cx = nx; cy = ny; }
-        ctx.stroke();
       };
-      if (mxb - mn < 0.02) { run(0, M, A * (mn + mxb) / 2); continue; }
-      const C = 6;
-      for (let i0 = 0; i0 < M; i0 += C) { let s2 = 0; const i1 = Math.min(M, i0 + C); for (let i = i0; i < i1; i++) s2 += br[i]; const v = s2 / (i1 - i0); if (v > 0.01) run(i0, i1, A * v); }
+      // a line with an even visibility is one stroke. Otherwise its points are sorted into 16 brightness levels, too close
+      // together to see a step, and all the stretches at one level go into one stroke: a handful per line, not one per stretch
+      if (mxb - mn < 0.02) { ink(A * (mn + mxb) / 2); run(0, M); ctx.stroke(); continue; }
+      const L = this.lev || (this.lev = new Uint8Array(M)); let seen = 0;
+      for (let i = 0; i < M; i++) { const l = (Math.sqrt(V[i]) * 16 + 0.5) | 0; L[i] = l; seen |= 1 << l; }
+      for (let l = 1; l <= 16; l++) { if (!(seen & (1 << l))) continue;
+        ink(A * l * l / 256); for (let i0 = 0; i0 < M;) { if (L[i0] !== l) { i0++; continue; } let i = i0 + 1; while (i < M && L[i] === l) i++; run(i0, i); i0 = i; } ctx.stroke(); }
     }
     ctx.globalCompositeOperation = 'source-over';
   }

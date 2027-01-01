@@ -276,6 +276,26 @@ const checks = {
     await ctx.close()
   },
 
+  async airy(b, base) {
+    // "fine and airy, never a solid mass": four shapes that used to fill in to a solid core, by seed, in both looks.
+    // For each, the most filled 5 px patch of the canvas, as a share of full contrast (1 = solid white, or solid ink in light).
+    // Before the fix these reached 0.95 or more in dark and 0.67 to 0.80 in light
+    const fullest = p => p.evaluate(() => {
+      const cv = document.getElementById('art'), W = cv.width, d = cv.getContext('2d').getImageData(0, 0, W, cv.height).data, n = Math.round(5 * W / innerWidth); let top = 0
+      for (let y = 0; y + n <= cv.height; y += n) for (let x = 0; x + n <= W; x += n) { let m = 0
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = ((y + j) * W + x + i) * 4; m += Math.max(Math.abs(d[q] - d[0]), Math.abs(d[q+1] - d[1]), Math.abs(d[q+2] - d[2])) }
+        top = Math.max(top, m / (n * n * 255)) }
+      return top })
+    for (const [look, limit] of [['dark', 0.8], ['light', 0.55]]) for (const [label, opt] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone, card open', devices['iPhone 13']]]) {
+      const got = await Promise.all([12, 26, 9, 34].map(async k => {
+        const ctx = await b.newContext({ ...opt, colorScheme: look, reducedMotion: 'reduce' }), page = await ctx.newPage()
+        await page.addInitScript(t => { Date.now = () => t }, k * 7919); await page.goto(base + (label === 'desktop' ? '/' : '/research/'))
+        const top = await fullest(page); if (k === 12 && label === 'desktop') await page.screenshot({ path: path.join(OUT, `airy-${look}.png`) })
+        await ctx.close(); return top }))
+      ok(`airy (${look}, ${label}): no shape fills in to a solid mass`, Math.max(...got) <= limit && Math.min(...got) > 0.1, `fullest patch ${got.map(v => v.toFixed(2)).join(' ')}, limit ${limit}`)
+    }
+  },
+
   async theme(b, base) {
     // light or dark follows the device, also while the page is open; ?theme= overrides it (his choice, 2027-01-01 07:42 UTC)
     const SAT = 20 // at full resolution, grey or black lines on porcelain score under 10; the light look's shapes scored 43 to 81 over 16 seeds
