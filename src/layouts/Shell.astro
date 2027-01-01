@@ -4,6 +4,8 @@
 // so switching views is instant and each still has its own address.
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
+// the main text font starts downloading with the page instead of after the CSS is read
+import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'yaml'
 import { marked } from 'marked'
@@ -62,7 +64,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
-    <script is:inline src="/lineart.js"></script>
+    <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/lineart.js" as="script" />
   </head>
   <body data-view={view}>
     <div class="stage" id="stage">
@@ -112,6 +115,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       <p class="rule" id="rule" aria-hidden="true"></p>
     </div>
 
+    <!-- loaded after the page's text so it never holds up the first paint -->
+    <script is:inline src="/lineart.js"></script>
     <script is:inline>
       (() => {
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
