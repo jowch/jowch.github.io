@@ -46,7 +46,7 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Art is alive | The canvas shows lines on dark (1% to 50% of pixels lit) and changes from second to second. | None. Look at the screenshots. |
 | Shape timing | The first shape holds for 9 s, then a new one starts. No 50 ms step is more than 2× the steps around it. | His rule: transitions are seamless, with no skips or snaps. |
 | Drawing | A drag on the art becomes the next shape 3 s after the last stroke ends. Each new stroke restarts the 3 s wait, and all strokes drawn before the change are used together (the test draws a smiley: two eyes and a mouth). Leaving a drawing 9 s later fades smoothly, with no pop in brightness. A drag that starts on the card or a link does not draw. | His rules of 02:32, 03:00 and 03:21 UTC on 2027-01-01. A drawn circle should come back as a ring, and the smiley as two eyes and a mouth. |
-| Touch | A finger drag on a phone draws, and the page does not scroll. | None beyond the drawing rules. On 2027-01-01 at 05:00 UTC Jonathan asked to turn drawing off on phones ("It's a bit weird"). When that change lands, flip this check: a finger drag must not change the shape, and the page still must not scroll. |
+| Touch | Only the mouse draws. A finger drag on a phone does not change the shape, and the page does not scroll. Pen input is treated like touch. | His ask on 2027-01-01 at 05:00 UTC, after trying drawing on his phone: turn it off ("It's a bit weird"). |
 | Reduced motion | With `prefers-reduced-motion: reduce`, the art is drawn once and holds still. A drawing still replaces the shape, in one step, 3 s after the last stroke, and then holds. | The OS setting. |
 | Project pages | Each loads with a heading and no script errors. | — |
 
@@ -80,7 +80,7 @@ node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site
 - The art pauses when the tab is hidden (`visibilitychange`) and freezes under reduced motion. A frozen canvas in a background tab is not a bug.
 - The card's slide-in is a CSS transition on the real clock. Wait about 700 ms before measuring it.
 - `public/lineart.js` is copied into `dist/` unchanged. After editing it, rebuild before running the checks, or you test the old file.
-- Touch is tested with emulated input through the Chrome DevTools Protocol. Drawing against scrolling on a real phone is still unchecked. Say so when you report.
+- Touch is tested with emulated input through the Chrome DevTools Protocol. A real phone is still unchecked. Say so when you report.
 - The Pages workflow builds pull requests, but no Actions run has appeared on some PRs. Don't treat a missing red X as a passing build. Build locally.
 
 ## Prove the checks can still fail
@@ -95,7 +95,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --dist /tmp/broken --only
 
 Breakages that each check caught when this skill was written: closing the card by pushing a new home entry instead of stepping back, the shape interval at 5 s, the drawing wait at 1 s,
 positions snapping 1 s into a change, brightness switching instantly, the menu moved on Research,
-Jonathan's highlight removed from one paper, reduced motion ignored, touch moves ignored, and drags on the card counted as drawing.
+Jonathan's highlight removed from one paper, reduced motion ignored, and drags on the card counted as drawing.
 
 ## When the site changes
 

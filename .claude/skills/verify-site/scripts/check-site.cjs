@@ -225,9 +225,10 @@ const checks = {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     const scrolled = await page.evaluate(() => scrollY)
     await page.clock.runFor(3300); const r = await RULE(page)
-    ok('touch: a finger drag on a phone draws a shape', /^your drawing \(1 stroke\)/.test(r) , r.slice(0, 60))
-    ok('touch: drawing does not scroll the page', scrolled === 0, `scrollY ${scrolled}`)
-    await page.clock.runFor(3000); await page.screenshot({ path: path.join(OUT, 'phone-drawing.png') })
+    // only the mouse draws: Jonathan turned drawing off for touch ("It's a bit weird", 2027-01-01 05:00 UTC)
+    ok('touch: a finger drag on a phone does not draw', !/^your drawing/.test(r), r.slice(0, 60))
+    ok('touch: a finger drag does not scroll the page', scrolled === 0, `scrollY ${scrolled}`)
+    await page.clock.runFor(3000); await page.screenshot({ path: path.join(OUT, 'phone-after-touch.png') })
     await ctx.close()
   },
 
