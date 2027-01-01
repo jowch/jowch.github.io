@@ -109,6 +109,13 @@ const readable = () => { const x = document.getElementById('close').getBoundingC
   const own = getComputedStyle(s), top = own.getPropertyValue('--top') ? px('var(--top)') : 0, bot = own.getPropertyValue('--bot') ? px('var(--bot)') : 0
   return { x: Math.round(x.bottom), xLeft: Math.round(x.left), right: Math.round(c.right - parseFloat(own.paddingRight)), text: Math.round(c.top + top), bottom: Math.round(c.bottom - bot) } }
 async function drag(page, pts, steps = 6) { await page.mouse.move(...pts[0]); await page.mouse.down(); for (const q of pts.slice(1)) await page.mouse.move(...q, { steps }); await page.mouse.up() }
+// two fingers, the second a moment after the first, as on a real phone, moving apart
+async function pinch(page, cdp, x, y) {
+  const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, id) => ({ x: p[0], y: p[1], id })) })
+  await send('touchStart', [[x - 20, y]]); await page.waitForTimeout(60); await send('touchStart', [[x - 20, y], [x + 20, y]])
+  for (let i = 1; i <= 12; i++) { await send('touchMove', [[x - 20 - 8 * i, y], [x + 20 + 8 * i, y]]); await page.waitForTimeout(16) }
+  await send('touchEnd', []); await page.waitForTimeout(300)
+}
 const circle = (cx, cy, r, n = 24) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)])
 
 const checks = {
@@ -407,6 +414,10 @@ const checks = {
     await touch('touchEnd'); await page.clock.runFor(9000); const back = await centre()
     ok('touch: the art drifts home when the finger lifts', Math.hypot(back[0] - home[0], back[1] - home[1]) < 20, `centre ${back}, was ${home}`)
     // only the mouse draws: Jonathan turned drawing off for touch ("It's a bit weird", 2027-01-01 05:00 UTC)
+    // a pinch on the home art gives way to blocking iOS's magnifier; the sides stay free for the browser's back swipe
+    await pinch(page, cdp, 195, 320); const z1 = await page.evaluate(() => visualViewport.scale)
+    await touch('touchStart', 8, 320); const side = await page.evaluate(() => window.held); await touch('touchEnd')
+    ok('touch: a pinch on the home art does not zoom, and the sides are left to the back swipe', z1 === 1 && side === false, `scale ${z1}, blocked at the side: ${side}`)
     const seen = new Set(), pts = circle(195, 400, 90, 20)
     await touch('touchStart', ...pts[0]); for (const q of pts.slice(1)) { await touch('touchMove', ...q); await page.clock.runFor(30) } await touch('touchEnd')
     for (let i = 0; i < 24; i++) { await page.clock.runFor(500); seen.add(await RULE(page)) }
@@ -423,6 +434,8 @@ const checks = {
     await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p2.page.waitForTimeout(300)
     const top = await p2.page.$eval('.card-scroll', e => e.scrollTop)
     ok('touch: with a page open, a finger on the art still scrolls the page', top > 60, `scrolled ${Math.round(top)} px`)
+    await pinch(p2.page, c2, 195, 400); const z2 = await p2.page.evaluate(() => visualViewport.scale)
+    ok('touch: with a page open, a pinch zooms', z2 > 1.5, `scale ${z2.toFixed(1)}`)
     await p2.ctx.close()
   },
 

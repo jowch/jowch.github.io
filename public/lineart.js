@@ -409,9 +409,10 @@ class LineArt extends Shim {
       // the swirl starts under the finger, instead of sweeping over from where the last touch ended
       if (!(this.hs > 0.05)) { this.hx = this.mx; this.hy = this.my; }
     });
-    // holding a finger still on the art would bring up iOS's text selection magnifier, even where nothing can be selected.
-    // Two fingers are left alone, so pinching still zooms
-    cv.addEventListener('touchstart', (e) => { if (e.touches.length === 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+    // holding a finger still on the art brings up iOS's text selection magnifier, and since iOS 15 styles alone don't stop it.
+    // The price is that a pinch on the art no longer zooms; one that starts on text still does. Touches at the sides are
+    // left to the browser, for its back and forward swipes
+    cv.addEventListener('touchstart', (e) => { const x = e.changedTouches[0].clientX; if (e.cancelable && x > 24 && x < window.innerWidth - 24) e.preventDefault(); }, { passive: false });
     const end = (e) => {
       if (!mouse(e)) { if (e.pointerId === this.finger) { this.finger = null; h.leave(); } return; }
       const had = !!this.drag; h.up();
