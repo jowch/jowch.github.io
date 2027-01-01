@@ -458,7 +458,10 @@ async function proofSheet(browser) {
   const browser = await launch()
   for (const [name, fn] of Object.entries(checks)) {
     if (ONLY && !ONLY.includes(name)) continue
-    try { await fn(browser, base, data) } catch (e) { ok(`${name}: ran without crashing`, false, e.message.split('\n')[0]) }
+    // only the renderer group needs WebGL, so only it gets the slow browser that emulates a graphics chip
+    const own = name === 'renderer' ? await launch({ gl: true }) : null
+    try { await fn(own || browser, base, data) } catch (e) { ok(`${name}: ran without crashing`, false, e.message.split('\n')[0]) }
+    if (own) await own.close()
   }
   await proofSheet(browser)
   await browser.close(); srv.close()

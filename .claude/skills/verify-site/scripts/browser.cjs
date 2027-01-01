@@ -16,8 +16,9 @@ const patch = gl => {
     const x = c.getContext('2d'); x.drawImage(cv, 0, 0); return x.getImageData(0, 0, c.width, c.height).data
   }
 }
-exports.launch = async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), make = b.newContext.bind(b)
+// The emulation flags also slow down ordinary pages, 10 times or more on GitHub's machines, so only launch({ gl: true }) uses them
+exports.launch = async ({ gl = false } = {}) => {
+  const b = await chromium.launch(gl ? { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } : {}), make = b.newContext.bind(b)
   b.newContext = async ({ gl = false, ...o } = {}) => { const c = await make(o); await c.addInitScript(patch, gl); return c }
   return b
 }
