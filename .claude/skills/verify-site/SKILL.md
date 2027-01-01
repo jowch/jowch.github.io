@@ -28,7 +28,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   #
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
-`placement`, `drawing`, `touch`, `reducedMotion`, `projects`. The file and link checks always run.
+`placement`, `drawing`, `touch`, `reducedMotion`, `theme`, `projects`. Every check runs with the device set to dark except `theme`. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
@@ -46,11 +46,12 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research and Publications, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
 | Card text and × | On Research and Publications, desktop and phone, the card's scrolling text area starts below the ×, so text never scrolls under it. | His report on 2027-01-01 that text scrolled under the close button. |
 | Art placement | Opening a card moves the art into the free space beside it, and closing brings it back to the centre. This holds with reduced motion too, where the art jumps instead of gliding. | His rule: keep the creature roomy, never cramped by the card. |
-| Art is alive | The canvas shows lines on dark (1% to 50% of pixels lit) and changes from second to second. | None. Look at the screenshots. |
+| Art is alive | The canvas shows lines that stand out from the background (1% to 50% of pixels) and changes from second to second. | None. Look at the screenshots. |
 | Shape timing | The first shape holds for 9 s, then a new one starts. No 50 ms step is more than 2× the steps around it. | His rule: transitions are seamless, with no skips or snaps. |
 | Drawing | A drag on the art becomes the next shape 3 s after the last stroke ends. Each new stroke restarts the 3 s wait, and all strokes drawn before the change are used together (the test draws a smiley: two eyes and a mouth). Leaving a drawing 9 s later fades smoothly, with no pop in brightness. A drag that starts on the card or a link does not draw. | His rules of 02:32, 03:00 and 03:21 UTC on 2027-01-01. A drawn circle should come back as a ring, and the smiley as two eyes and a mouth. |
 | Touch | Only the mouse draws. A finger drag on a phone does not change the shape, and the page does not scroll. Pen input is treated like touch. | His ask on 2027-01-01 at 05:00 UTC, after trying drawing on his phone: turn it off ("It's a bit weird"). |
 | Reduced motion | With `prefers-reduced-motion: reduce`, the art is drawn once and holds still. A drawing still replaces the shape, in one step, 3 s after the last stroke, and then holds. | The OS setting. |
+| Light and dark | A device set to light gets the light look: porcelain background (#e2e7eb), cobalt links, and coloured lines (cobalt into magenta, orange, green or red). Switching the device setting while the page is open switches the look with no reload, and the lines glide to the new colours. `?theme=light` or `?theme=dark` overrides the device. | His choices on 2027-01-01: "Prism" at 07:41 UTC and "Follow device" at 07:42 UTC. |
 | Project pages | Each loads with a heading and no script errors. | — |
 
 The script reads the engine's state only through the caption under the art (`#rule`). It reads
@@ -63,7 +64,7 @@ regular expressions in `check-site.cjs`. Do not weaken them.
 The look is part of the proof, and judging it is your job and the reviewer's, not Jonathan's. Open every image below and judge it against his rules in this section, which he stated while designing the site. Write down what you saw for each one, including anything that fails a rule. "Looks fine" is not a verdict. Name what you checked.
 
 His taste rules:
-- Dark, abstract, minimal and spacious. Lines are fine and airy, never a solid mass.
+- Dark, abstract, minimal and spacious. The light look (device set to light) keeps the same spacing and fine lines on porcelain, with no cream paper and no black ink. Lines are fine and airy, never a solid mass.
 - The art ("the creature") always has room. A card or panel must not cramp it.
 - Motion is seamless. Lines bend from one shape into the next, with no snap, skip, cross-fade or pop in brightness.
 - The frame stays put: name top left, menu top right, links bottom left, clock bottom right.
@@ -76,12 +77,14 @@ What to open, from `/tmp/site-check/` (all of them are also in `proof-sheet.png`
 - `desktop-research.png`, `desktop-publications.png`, and the `phone-` versions: the card sits inside the corner text and does not cover it. The art moves into the free space and still has room.
 - `desktop-drawing-circle.png` shows a ring. `desktop-drawing-smiley.png` shows two eyes and a mouth as separate marks.
 - `reduced-motion-drawing.png`: the drawn circle as a ring, drawn in one step.
+- `light-home.png`, `light-research.png`: the light look. Porcelain background, coloured lines that stay fine and airy, and cobalt for the current menu item.
 - `desktop-mid-change.png`: a shape part-way through a change. Lines should be bent between shapes, not cross-faded.
 
 For motion, record it in real time and read the contact sheet frame by frame. Watch the mp4 if your tools can play video.
 
 ```
 node .claude/skills/verify-site/scripts/record-motion.cjs     # serves dist/ itself; writes /tmp/site-motion/motion.mp4 and contact-sheet.png
+node .claude/skills/verify-site/scripts/record-motion.cjs --scheme light --out /tmp/site-motion-light   # the light look (the default records a device set to dark)
 ```
 
 A reviewer repeats this judgement independently, on their own run, and says in the review what they saw.
