@@ -365,9 +365,7 @@ async function proofSheet(browser) {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error(`No build in ${DIST}. Run npm run build first.`); process.exit(2) }
   const data = checkFiles()
   const srv = await serve(), base = `http://127.0.0.1:${srv.address().port}`
-  // CI sets PW_CHANNEL=chrome to use the runner's own Chrome instead of downloading Playwright's Chromium.
-  // No check compares against stored images, so a newer Chrome can't fail a check by itself.
-  const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {})
+  const browser = await chromium.launch()
   for (const [name, fn] of Object.entries(checks)) {
     if (ONLY && !ONLY.includes(name)) continue
     try { await fn(browser, base, data) } catch (e) { ok(`${name}: ran without crashing`, false, e.message.split('\n')[0]) }

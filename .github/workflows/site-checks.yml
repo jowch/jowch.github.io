@@ -24,16 +24,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # Only the npm package: the checks run in the Chrome that GitHub's Ubuntu runners already have,
-      # so there's no browser download and no system packages to install.
-      - name: Install Playwright
-        run: npm install --no-save --no-audit --no-fund playwright
-      - name: Run the checks
-        env:
-          PW_CHANNEL: chrome
+      # Playwright's own Chromium, because the checks are tuned to it: the runner's Chrome also fetches
+      # /favicon.ico on the redirect pages and fails "no script errors". No --with-deps and no ffmpeg:
+      # the runner already has the libraries Chromium needs, and the checks don't use ffmpeg.
+      - name: Install Playwright and its Chromium
         run: |
-          google-chrome --version
-          node .claude/skills/verify-site/scripts/check-site.cjs --out site-check
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install chromium-headless-shell
+      - name: Run the checks
+        run: node .claude/skills/verify-site/scripts/check-site.cjs --out site-check
       - name: Keep the screenshots of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
