@@ -192,7 +192,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const phone = () => innerWidth < 720
         // small and wider than tall, such as a phone on its side or the inside of a folding phone: the text goes beside the art.
         // Any other phone stacks them, and the art scrolls away with the page. Keep both in step with the styles below
-        const beside = matchMedia('(min-width: 580px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape)')
+        const beside = matchMedia('(min-width: 560px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape)')
         const stacked = () => phone() && !beside.matches
         const scrolledBy = () => Math.min(scroll.scrollTop, 320) // by then the art is well out of view
         // the art is smaller on a phone, so it has fewer lines there
@@ -205,13 +205,14 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (beside.matches && (phone() || H < 480)) return fit({ CX: W * 0.73, CY: H / 2, R: H * 0.36 }, H)
             return fit({ CX: W / 2, CY: H / 2 - (stacked() ? 10 : 0), R: Math.min(W, H) * (stacked() ? 0.4 : 0.35) }, H)
           }
-          if (stacked()) return { CX: W * 0.68, CY: 128 - scrolledBy(), R: 72 }
+          if (stacked()) return { CX: W * 0.68, CY: 131 - scrolledBy(), R: 70 }
+          // keep in step with the card's widths in the styles below. They are worked out here, not measured, because the card may still be changing width
+          const reading = view.includes('/'), width = reading ? Math.max(W * 0.46, Math.min(760, W - 468)) : Math.min(560, W * 0.46)
           if (beside.matches) {
-            const free = W - card.offsetWidth - parseFloat(getComputedStyle(card).right)
+            const free = W - width - parseFloat(getComputedStyle(card).right)
             return fit({ CX: free / 2 + 4, CY: H / 2, R: Math.min(free, H) * 0.34 }, H)
           }
-          // keep in step with the card's widths in the styles below
-          const reading = view.includes('/'), free = W - (reading ? Math.max(W * 0.46, Math.min(760, W - 468)) : Math.min(560, W * 0.46)) - 48
+          const free = W - width - 48
           return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * (reading ? 0.38 : 0.32) }, H)
         }
         // the art must keep clear of the corner text (its lines reach a little past R, hence the 8%). Where it already does, it stays exactly where it was; otherwise it
@@ -416,21 +417,23 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .card .u { color: var(--ink); border-bottom: 1px solid var(--line) } .card .u:hover { color: var(--accent); border-color: currentColor }
       /* small screens have no card: its frame and padding took most of the height. The text sits on the background and fades out at the edges.
          The first two blocks below split small screens in two; the script uses the same split */
-      @media (max-width: 579px), (max-width: 719px) and (orientation: portrait), (max-width: 719px) and (min-height: 641px) {
+      @media (max-width: 559px), (max-width: 719px) and (orientation: portrait), (max-width: 719px) and (min-height: 641px) {
         /* stacked: the text runs between the name and the menu, and the art above it scrolls away with it */
         :root { --m: 22px; --list: 100%; --read: 100%; --wide: 100%; --col: 100%; --top: calc(54px + env(safe-area-inset-top)); --bot: calc(54px + env(safe-area-inset-bottom)) }
         .tl { width: auto; top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { max-width: 300px }
         .tr { top: auto; right: auto; left: var(--m); bottom: calc(16px + env(safe-area-inset-bottom)); gap: 26px }
         .bl { bottom: calc(60px + env(safe-area-inset-bottom)); gap: 16px; transition: opacity .3s }
         /* the social links are on home only, so the text can use their row */
-        body:not([data-view='home']) :is(.tl p, .bl) { opacity: 0; visibility: hidden }
+        body:not([data-view='home']) :is(.tl p, .bl) { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s }
         .card { inset: 0 }
+        /* the art fades out below the name row as it scrolls away, like the text, so it never runs behind the name or "All projects" */
+        .stage::after { content: ''; position: absolute; inset: 0 0 auto; height: calc(56px + env(safe-area-inset-top)); background: linear-gradient(var(--bg) calc(100% - 12px), transparent); pointer-events: none }
         body[data-view='home'] .card { transform: translateY(40px) }
         .card-scroll { --fade: linear-gradient(transparent var(--top), #000 calc(var(--top) + 20px), #000 calc(100% - var(--bot) - 24px), transparent calc(100% - var(--bot)));
           top: 0; padding: 212px 22px calc(var(--bot) + 24px); scroll-padding: 80px }
         .x { top: calc(14px + env(safe-area-inset-top)); right: 11px } .up { left: auto; right: 62px; top: calc(14px + env(safe-area-inset-top)) }
       }
-      @media (min-width: 580px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape) {
+      @media (min-width: 560px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape) {
         /* beside: the text takes the full height on the right; the menu joins the links on the left, where it costs the text nothing */
         :root { --l: max(48px, env(safe-area-inset-left)); --side: max(48px, calc(44px + env(safe-area-inset-right))); --wide: var(--read); --left: calc(100vw - var(--l) - var(--list) - var(--side) - 12px) }
         .tl { left: var(--l); top: 28px; max-width: var(--left) }
@@ -438,14 +441,14 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         .bl { left: var(--l); bottom: 28px }
         .card { top: 0; bottom: 0; right: var(--side) }
         .card-scroll { --fade: linear-gradient(transparent, #000 18px, #000 calc(100% - 48px), transparent); top: 0; padding: 24px 0 40px; scroll-padding: 40px }
-        .x { right: -44px; top: 21px } .up { left: 0; top: 14px }
-        body[data-reading='true'] .card-scroll { top: 46px } body[data-reading='true'] .x { top: 14px }
+        .x { right: -44px; top: 21px } .up { left: 0; top: 21px }
+        .card-scroll.wide, body[data-reading='true'] .card-scroll:not(.ghost) { top: 50px }
       }
-      @media (min-width: 580px) and (max-width: 719px) and (max-height: 640px) and (orientation: landscape) {
+      @media (min-width: 560px) and (max-width: 719px) and (max-height: 640px) and (orientation: landscape) {
         :root { --l: max(22px, env(safe-area-inset-left)); --side: calc(42px + env(safe-area-inset-right)) }
-        .tl { top: 20px } .tr { bottom: 46px; gap: 8px 18px } .bl { bottom: 18px; gap: 16px }
+        .tl { top: 20px } .tr { bottom: 46px; gap: 8px 16px } .bl { bottom: 18px; gap: 16px }
       }
-      @media (min-width: 580px) and (max-width: 1023px) and (max-height: 479px) and (orientation: landscape) {
+      @media (min-width: 560px) and (max-width: 1023px) and (max-height: 479px) and (orientation: landscape) {
         body:not([data-view='home']) .tl p { display: none } body[data-view='home'] .tl { max-width: none }
       }
       /* both */

@@ -234,7 +234,26 @@ const checks = {
       const fresh = await q.evaluate(() => ({ x: theArt.CX, y: theArt.CY, r: theArt.R })); await q.close()
       if (Math.abs(now.x - fresh.x) + Math.abs(now.y + (w === 382 ? now.s : 0) - fresh.y) + Math.abs(now.r - fresh.r) > 4) off.push(`${w}x${h}: ${JSON.stringify(now)} vs ${JSON.stringify(fresh)}`)
     }
-    ok('small: folding or turning with a scrolled page open puts the art where it belongs', !off.length && !errors.length, [...off, ...errors].join('; ')); await c2.close()
+    ok('small: folding or turning with a scrolled page open puts the art where it belongs', !off.length && !errors.length, [...off, ...errors].join('; '))
+    // above about 867 px a project is wider than the list, so the art has to move when one is opened or closed
+    await p.setViewportSize({ width: 1023, height: 640 }); const spot = () => p.evaluate(() => [theArt.CX, theArt.CY, theArt.R].map(Math.round).join())
+    const load = async (v) => { await p.goto(base + v); await p.clock.runFor(4000); return spot() }, list = await load('/projects/'), entry = await load('/projects/endeavor/')
+    await load('/projects/'); await p.click('.row[href="/projects/endeavor/"]'); await p.waitForTimeout(100); await p.clock.runFor(4000); const opened = await spot()
+    await p.click('.up:not([hidden])'); await p.waitForTimeout(100); await p.clock.runFor(4000); const closed = await spot()
+    ok('small (1023x640): opening a project from the list, and going back, puts the art where a fresh load does', opened === entry && closed === list && list !== entry, `project ${opened} vs ${entry}, list ${closed} vs ${list}`)
+    // the page being left must hold still while it fades out
+    const held = []
+    for (const [w, h] of [[864, 583], [595, 368], [382, 580]]) { await p.setViewportSize({ width: w, height: h }); await load('/projects/')
+      for (const sel of ['.row[href="/projects/endeavor/"]', '.up:not([hidden])']) { const d = await p.evaluate(async (sel) => {
+        const top = (q) => document.querySelector(q).getBoundingClientRect().top, was = top('[data-pane]:not([hidden]) h1'), shown = new Promise(r => new MutationObserver((m, o) => { if (document.querySelector('.ghost h1')) { o.disconnect(); r() } }).observe(document.getElementById('card'), { childList: true }))
+        document.querySelector(sel).click(); await shown; return top('.ghost h1') - was }, sel); if (Math.abs(d) > 0.5) held.push(`${w}x${h} ${sel}: moves ${d} px`); await p.waitForTimeout(600) } }
+    ok('small: the page being left holds still while it fades out', !held.length, held.join('; '))
+    // nothing of the art shows behind "All projects" while it scrolls past
+    await p.setViewportSize({ width: 382, height: 580 }); await load('/projects/endeavor/'); await p.addStyleTag({ content: '.up { color: transparent !important }' }); const seen = []
+    for (const y of [30, 90, 130]) { await scrollTo(y); const box = await p.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.up:not([hidden])')); const q = r.getBoundingClientRect(); return { x: q.x, y: q.y, width: q.width, height: q.height } })
+      const png = await p.screenshot({ clip: box }), far = await p.evaluate(async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0)
+        const d = g.getImageData(0, 0, c.width, c.height).data; let m = 0; for (let k = 0; k < d.length; k++) m = Math.max(m, Math.abs(d[k] - d[k % 4])); return m }, 'data:image/png;base64,' + png.toString('base64')); seen.push(far) }
+    ok('small (outer): the art never shows behind "All projects" as it scrolls past', Math.max(...seen) < 12, `strongest difference from the background ${seen.join(', ')} of 255`); await c2.close()
   },
 
   async placement(b, base) {
