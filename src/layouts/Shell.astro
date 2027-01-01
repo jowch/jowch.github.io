@@ -189,25 +189,27 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       (() => {
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
         const card = document.getElementById('card'), scroll = card.querySelector('.card-scroll')
-        const phone = () => innerWidth < 720
+        // the page's own size and layout, as the styles see them now. On a folding phone the window's size and a matchMedia query can
+        // disagree for a moment while it opens, and the art was then placed for a layout the page no longer had
+        const size = () => [stage.clientWidth, stage.clientHeight], layout = () => getComputedStyle(stage).getPropertyValue('--layout').trim()
+        const phone = () => size()[0] < 720
         // small and wider than tall, such as a phone on its side or the inside of a folding phone: the text goes beside the art.
-        // Any other phone stacks them, and the art scrolls away with the page. Keep both in step with the styles below
-        const beside = matchMedia('(min-width: 560px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape)')
-        const stacked = () => phone() && !beside.matches
+        // Any other phone stacks them, and the art scrolls away with the page. The styles below decide which
+        const beside = () => layout() === 'beside', stacked = () => layout() === 'stacked'
         // the art is smaller on a phone, so it has fewer lines there
         const detail = () => phone() ? { lines: 36, points: 180 } : { lines: 80, points: 360 }
         // where the art sits: centred at home; beside the card (desktop) or above the text (phone) otherwise
         const place = (view) => {
-          const W = innerWidth, H = innerHeight
+          const [W, H] = size()
           if (view === 'home') {
             // with little height, the art goes to the right of the corner text instead of between its lines
-            if (beside.matches && (phone() || H < 480)) return fit({ CX: W * 0.73, CY: H / 2, R: H * 0.36 }, H)
+            if (beside() && (phone() || H < 480)) return fit({ CX: W * 0.73, CY: H / 2, R: H * 0.36 }, H)
             return fit({ CX: W / 2, CY: H / 2 - (stacked() ? 10 : 0), R: Math.min(W, H) * (stacked() ? 0.4 : 0.35) }, H)
           }
           if (stacked()) return { CX: W * 0.68, CY: 109 + parseFloat(getComputedStyle(document.querySelector('.tl')).top), R: 70 }
           // keep in step with the card's widths in the styles below. They are worked out here, not measured, because the card may still be changing width
           const reading = view.includes('/'), width = reading ? Math.max(W * 0.46, Math.min(760, W - 468)) : Math.min(560, W * 0.46)
-          if (beside.matches) {
+          if (beside()) {
             const free = W - width - parseFloat(getComputedStyle(card).right)
             return fit({ CX: free / 2 + 4, CY: H / 2, R: Math.min(free, H) * 0.34 }, H)
           }
@@ -237,7 +239,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const art = window.LineArt ? new window.LineArt(Object.assign(detail(), look())) : null
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
-          art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: look().BG }, goal))
+          let [W, H] = size()
+          art.mountPage(cv, stage, Object.assign({ W, H, BG: look().BG }, goal))
           if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
           // add ?fps to the address to see the frame rate and the art's script time per frame, e.g. on a phone
           if (/[?&]fps\b/.test(location.search)) {
@@ -271,7 +274,12 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (!gliding) { gliding = true; Object.assign(lead, { CX: art.CX, CY: art.CY, R: art.R }); requestAnimationFrame(glide) }
           }
           house(); moveArt()
-          addEventListener('resize', () => { const d = detail(); art.density(d.lines, d.points); art.resize(innerWidth, innerHeight); house(); goal = place(view); moveArt() })
+          // runs after every change of the page's size or layout, once its styles are up to date (the text's own box changes with the layout)
+          const fitted = new ResizeObserver(() => {
+            const [w, h] = size(), d = detail(); if (w !== W || h !== H) { W = w; H = h; art.density(d.lines, d.points); art.resize(W, H) }
+            house(); goal = place(view); moveArt(); edges()
+          })
+          fitted.observe(stage); fitted.observe(scroll)
           // switching looks: the background swaps and the lines glide to the new colours (the engine eases colours toward the shape's palette)
           addEventListener('themechange', () => {
             const l = look(); Object.assign(art.props, { palettes: l.palettes, blend: l.blend, alpha: l.alpha }); art.BG = l.BG
@@ -421,13 +429,14 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       body[data-view='notfound'] .card { bottom: auto; height: 240px }
       .card .u { color: var(--ink); border-bottom: 1px solid var(--line) } .card .u:hover { color: var(--accent); border-color: currentColor }
       /* small screens have no card: its frame and padding took most of the height. The text sits on the background and fades out at the edges.
-         The first two blocks below split small screens in two; the script uses the same split */
+         The first two blocks below split small screens in two, and --layout tells the script which one applies */
       @media (max-width: 559px), (max-width: 719px) and (orientation: portrait), (max-width: 719px) and (min-height: 641px) {
         /* stacked: the text runs between the name and the menu, and the art above it scrolls away with it */
-        :root { --m: 22px; --list: 100%; --read: 100%; --wide: 100%; --col: 100%; --top: calc(54px + env(safe-area-inset-top)); --low: max(16px, env(safe-area-inset-bottom) - 8px); --bot: calc(38px + var(--low)) } /* --low: the home bar's space counts as part of the bottom margin, not on top of it */
+        :root { --layout: stacked; --m: 22px; --list: 100%; --read: 100%; --wide: 100%; --col: 100%; --top: calc(54px + env(safe-area-inset-top)); --low: max(16px, env(safe-area-inset-bottom) - 8px); --bot: calc(38px + var(--low)) } /* --low: the home bar's space counts as part of the bottom margin, not on top of it */
         .tl { width: auto; top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { max-width: 300px }
         .tr { top: auto; right: auto; left: var(--m); bottom: var(--low); gap: 26px }
-        .bl { bottom: calc(44px + var(--low)); gap: 16px; transition: opacity .3s }
+        .bl { bottom: calc(44px + var(--low)); gap: 16px }
+        :is(.tl p, .bl) { transition: opacity .3s .12s } /* once the page that closes has faded out */
         /* the social links are on home only, so the text can use their row */
         body:not([data-view='home']) :is(.tl p, .bl) { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s }
         .card { inset: 0 }
@@ -435,16 +444,21 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         body:not([data-view='home']) .card { transition: none } body[data-view='home'] .card { transform: none }
         .card-scroll #art { z-index: -1 } .card.opening :is(.in, .x) { animation: arrive .3s ease .28s both }
         /* frosted bars behind the name and the menu, there only while something is under them */
-        .card::before, .card::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; background: var(--card); backdrop-filter: blur(14px); pointer-events: none; opacity: 0; transition: opacity .2s }
-        .card::before { top: 0; height: var(--top); border-bottom: 1px solid var(--card-edge) } .card::after { bottom: 0; height: var(--bot); border-top: 1px solid var(--card-edge) }
+        .card::before, .card::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; background: linear-gradient(var(--to), var(--card), var(--bg) 85%); backdrop-filter: blur(14px); pointer-events: none; opacity: 0; transition: opacity .2s, background-color .3s }
+        /* they end in the page's own colour at the edge of the screen, so they run on into the browser's bars */
+        .card::before { --to: to top; top: 0; height: var(--top); border-bottom: 1px solid var(--card-edge) } .card::after { --to: to bottom; bottom: 0; height: var(--bot); border-top: 1px solid var(--card-edge) }
         .card[data-above]::before, .card[data-below]::after { opacity: 1 }
+        /* while pages change, nothing may show through the bars, and a browser can drop the blur for a moment then. So the text that leaves
+           stops at the bars, and the bottom bar is solid until the text that arrives has settled */
+        .card-scroll.ghost { clip-path: inset(var(--top) 0 var(--bot)) }
+        body:not([data-view='home']) .card.sizing::after { background-color: var(--bg); transition: opacity .1s }
         .x, .up { z-index: 2; color: var(--ink-2) } /* brighter than on the plain background, to read over the glass */
         .card-scroll { --fade: none; top: 0; padding: calc(212px + env(safe-area-inset-top)) 22px calc(var(--bot) + 24px); scroll-padding: 80px }
         .x { top: calc(14px + env(safe-area-inset-top)); right: 11px } .up { left: auto; right: 62px; top: calc(14px + env(safe-area-inset-top)) }
       }
       @media (min-width: 560px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape) {
         /* beside: the text takes the full height on the right; the menu joins the links on the left, where it costs the text nothing */
-        :root { --l: max(48px, env(safe-area-inset-left)); --side: max(48px, calc(44px + env(safe-area-inset-right))); --wide: var(--read); --left: calc(100vw - var(--l) - var(--list) - var(--side) - 12px) }
+        :root { --layout: beside; --l: max(48px, env(safe-area-inset-left)); --side: max(48px, calc(44px + env(safe-area-inset-right))); --wide: var(--read); --left: calc(100vw - var(--l) - var(--list) - var(--side) - 12px) }
         .tl { left: var(--l); top: 28px; max-width: var(--left) }
         .tr { left: var(--l); right: auto; top: auto; bottom: 64px; max-width: var(--left); flex-wrap: wrap; row-gap: 8px }
         .bl { left: var(--l); bottom: 28px }
