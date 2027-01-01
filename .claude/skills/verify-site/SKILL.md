@@ -105,7 +105,7 @@ The proof is for Jonathan to see, and he sees it in the project thread. Attach i
   ```
 
   `--crop X,Y,W,H` keeps only the part that changed. `--wait MS` runs the page clock first, and the clock is faked, so both builds are caught at the same moment of the art.
-- **A short video when motion matters:** the art, a transition, the card opening. Record only the changed moment: `--video 5 --wait 7500` records 5 s starting 7.5 s after load (the first shape change is at 9 s). It writes a small mp4, which plays on his iPhone. For a long look at the art, `record-motion.cjs` records about 35 s plus a contact sheet.
+- **A short video when motion matters:** the art, a transition, the card opening. Record only the changed moment: `--video 5 --wait 7500` records 5 s starting 7.5 s after load (the first shape change is at 9 s). It writes a sharp mp4 at 30 fps and 2x pixel density, built from screenshots on the faked clock, which plays on his iPhone. Full screen costs about 30 s and 4 MB per second of clip, so crop to the art when you can. For a long look at the art, `record-motion.cjs` records about 35 s plus a contact sheet.
 - **A frame strip** (`--frames 8 --every 500`) when you want to look at motion frame by frame yourself. The clock is faked, so the times are exact.
 - **If nothing visible changed,** say so in one line and say how you know (for example, the checks pass and the before and after images match).
 - **Your look verdict,** rule by rule, for the views the change touches (see "Judge the look yourself").
