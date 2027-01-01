@@ -392,18 +392,38 @@ const checks = {
 
   async touch(b, base) {
     const { ctx, page } = await open(b, base + '/', { ...devices['iPhone 13'], deviceScaleFactor: 1 })
-    const cdp = await ctx.newCDPSession(page); await page.clock.runFor(500)
-    const pts = circle(195, 400, 90, 20)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1] }] })
-    for (const q of pts.slice(1)) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: q[0], y: q[1] }] })
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    const scrolled = await page.evaluate(() => scrollY)
-    await page.clock.runFor(3300); const r = await RULE(page)
+    const cdp = await ctx.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    const { width: W, height: H } = page.viewportSize()
+    // where the art's light is centred, in page pixels
+    const centre = async () => { const a = await sample(page); let w = 0, x = 0, y = 0; a.L.forEach((v, i) => { const e = Math.abs(v - a.bg); if (e > 24) { w += e; x += e * (i % 160); y += e * (i / 160 | 0) } }); return [x / w / 160 * W, y / w / 100 * H].map(Math.round) }
+    await page.clock.runFor(1500); const home = await centre()
+    await page.evaluate(() => addEventListener('touchstart', e => { window.held = e.defaultPrevented }))
+    // the finger lands on the art and slides down and to the left, further than the box the art leans within
+    await touch('touchStart', 195, 400); for (let i = 1; i <= 20; i++) { await touch('touchMove', 195 - 5 * i, 400 + 11 * i); await page.clock.runFor(30) }
+    await page.clock.runFor(3000); const held = await centre()
+    ok('touch: the art follows a finger and stays with it while it is down', home[0] - held[0] > 50 && held[1] - home[1] > 70, `centre ${home} -> ${held}, finger at 95,620`)
+    await page.screenshot({ path: path.join(OUT, 'phone-finger-down.png') })
+    ok("touch: holding a finger on the art can't start a text selection", await page.evaluate(() => window.held === true && getComputedStyle(document.getElementById('art')).userSelect === 'none'))
+    await touch('touchEnd'); await page.clock.runFor(9000); const back = await centre()
+    ok('touch: the art drifts home when the finger lifts', Math.hypot(back[0] - home[0], back[1] - home[1]) < 20, `centre ${back}, was ${home}`)
     // only the mouse draws: Jonathan turned drawing off for touch ("It's a bit weird", 2027-01-01 05:00 UTC)
-    ok('touch: a finger drag on a phone does not draw', !/^your drawing/.test(r), r.slice(0, 60))
-    ok('touch: a finger drag does not scroll the page', scrolled === 0, `scrollY ${scrolled}`)
-    await page.clock.runFor(3000); await page.screenshot({ path: path.join(OUT, 'phone-after-touch.png') })
+    const seen = new Set(), pts = circle(195, 400, 90, 20)
+    await touch('touchStart', ...pts[0]); for (const q of pts.slice(1)) { await touch('touchMove', ...q); await page.clock.runFor(30) } await touch('touchEnd')
+    for (let i = 0; i < 24; i++) { await page.clock.runFor(500); seen.add(await RULE(page)) }
+    ok('touch: a finger drag on a phone does not draw', ![...seen].some(r => /^your drawing/.test(r)), `${seen.size} shapes in the 12 s after it`)
+    ok('touch: a finger drag does not scroll the page', await page.evaluate(() => scrollY) === 0)
+    await page.screenshot({ path: path.join(OUT, 'phone-after-touch.png') })
     await ctx.close()
+    // with a page open, a finger that starts on the small art still scrolls the text
+    const p2 = await open(b, base + '/publications/', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), c2 = await p2.ctx.newCDPSession(p2.page)
+    await p2.page.clock.runFor(1500)
+    const pick = await p2.page.evaluate(() => [document.elementFromPoint(265, 150), document.querySelector('[data-pane=publications] h3')].map(e => getComputedStyle(e).userSelect))
+    ok('touch: with a page open, the art selects nothing and paper titles stay selectable', pick[0] === 'none' && pick[1] === 'text', pick.join(', '))
+    for (let i = 0; i <= 12; i++) { await c2.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: 265, y: 150 - 10 * i }] }); await p2.page.waitForTimeout(16) }
+    await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p2.page.waitForTimeout(300)
+    const top = await p2.page.$eval('.card-scroll', e => e.scrollTop)
+    ok('touch: with a page open, a finger on the art still scrolls the page', top > 60, `scrolled ${Math.round(top)} px`)
+    await p2.ctx.close()
   },
 
   async reducedMotion(b, base) {
@@ -596,7 +616,7 @@ const checks = {
 
 // one image Jonathan can look at on his phone: every view on desktop and phone, plus the drawings
 async function proofSheet(browser) {
-  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-projects', 'desktop-projects-endeavor'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change', 'desktop-notfound'], ['phone-home', 'phone-research', 'phone-publications', 'phone-projects', 'phone-projects-endeavor', 'phone-after-touch']]
+  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-projects', 'desktop-projects-endeavor'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change', 'desktop-notfound'], ['phone-home', 'phone-research', 'phone-publications', 'phone-projects', 'phone-projects-endeavor', 'phone-finger-down', 'phone-after-touch']]
   // a screenshot left over from an earlier run (after --only, or a crash) would show an old build as current
   const fresh = p => fs.existsSync(p) && fs.statSync(p).mtimeMs >= START
   const img = f => { const p = path.join(OUT, f + '.png'); return fresh(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : `<figure style="width:200px;height:360px;border:1px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center"><figcaption>${f}<br>not run this time</figcaption></figure>` }

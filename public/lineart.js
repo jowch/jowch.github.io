@@ -201,9 +201,10 @@ class LineArt extends Shim {
     const breath = 1 + 0.03 * (this.idle || 0) * Math.sin(this.t * Math.PI * 2 / 7);
     const ca = Math.cos(this.ang), sa = Math.sin(this.ang);
     { const fl = (this.props.follow ?? 5) / 10, on = this.mx > -5000 && fl > 0;
-      // inside the central box the shape leans toward the cursor; past the box it lets go and drifts home to the center
+      // inside the central box the shape leans toward the cursor; past the box it lets go and drifts home to the center.
+      // A finger steers only while it is down, so there the shape stays at the edge of the box until the finger lifts
       let gx = 0, gy = 0, back = true;
-      if (on) { const rx = this.mx - this.CX, ry = this.my - this.CY, ex = Math.max(0, Math.abs(rx) - 200) / 160, ey = Math.max(0, Math.abs(ry) - 120) / 160, out = Math.min(1, Math.hypot(ex, ey)), keep = 1 - out * out * (3 - 2 * out);
+      if (on) { const rx = this.mx - this.CX, ry = this.my - this.CY, ex = Math.max(0, Math.abs(rx) - 200) / 160, ey = Math.max(0, Math.abs(ry) - 120) / 160, out = this.finger != null ? 0 : Math.min(1, Math.hypot(ex, ey)), keep = 1 - out * out * (3 - 2 * out);
         gx = Math.max(-200, Math.min(200, rx)) * keep; gy = Math.max(-120, Math.min(120, ry)) * keep; back = keep < 0.5; }
       const ce = snap ? 1 : 1 - Math.exp(-dt * (back ? 0.6 : 0.25 + 1.2 * fl)); this.ccx = (this.ccx ?? 0) + (gx - (this.ccx ?? 0)) * ce; this.ccy = (this.ccy ?? 0) + (gy - (this.ccy ?? 0)) * ce; }
     // each point's progress from the old shape to the new one; once the ripple has passed every point, all stay at 1
@@ -396,14 +397,23 @@ class LineArt extends Shim {
     this.W = o.W; this.H = o.H; this.CX = o.CX; this.CY = o.CY; this.R = o.R; this.BG = o.BG || '#030405';
     cv.style.width = this.W + 'px'; cv.style.height = this.H + 'px';
     const h = this.renderVals(), skip = (e) => e.target.closest && e.target.closest('a,button,input,.card');
-    // drawing and steering are for the mouse only; on touch screens the art just plays
+    // the mouse steers and draws. A finger (or pen) only steers, from when it lands on the art until it lifts
     const mouse = (e) => e.pointerType === 'mouse';
     const ev = (e) => ({ clientX: e.clientX, clientY: e.clientY, button: e.button, currentTarget: cv, target: e.target, preventDefault: () => e.preventDefault() });
-    host.addEventListener('pointermove', (e) => { if (!mouse(e)) return; if (skip(e) && !this.drag) { h.leave(); return; } h.move(ev(e)); });
+    host.addEventListener('pointermove', (e) => { if (!mouse(e)) { if (e.pointerId === this.finger) h.move(ev(e)); return; } if (skip(e) && !this.drag) { h.leave(); return; } h.move(ev(e)); });
     host.addEventListener('pointerleave', (e) => { if (mouse(e)) h.leave(); });
-    host.addEventListener('pointerdown', (e) => { if (!mouse(e) || skip(e)) return; h.down(ev(e)); });
+    host.addEventListener('pointerdown', (e) => {
+      if (mouse(e)) { if (!skip(e)) h.down(ev(e)); return; }
+      if (e.target !== cv || skip(e) || !e.isPrimary) return;
+      this.finger = e.pointerId; h.move(ev(e));
+      // the swirl starts under the finger, instead of sweeping over from where the last touch ended
+      if (!(this.hs > 0.05)) { this.hx = this.mx; this.hy = this.my; }
+    });
+    // holding a finger still on the art would bring up iOS's text selection magnifier, even where nothing can be selected.
+    // Two fingers are left alone, so pinching still zooms
+    cv.addEventListener('touchstart', (e) => { if (e.touches.length === 1 && e.cancelable) e.preventDefault(); }, { passive: false });
     const end = (e) => {
-      if (!mouse(e)) return;
+      if (!mouse(e)) { if (e.pointerId === this.finger) { this.finger = null; h.leave(); } return; }
       const had = !!this.drag; h.up();
       // with reduced motion nothing animates, so the drawing replaces the shape in one step, 3 s after the last stroke
       if (had && this.still()) { clearTimeout(this.stillT); this.stillT = setTimeout(() => { this.newKey(); this.step(0, true); this.draw(); }, 3000); }
