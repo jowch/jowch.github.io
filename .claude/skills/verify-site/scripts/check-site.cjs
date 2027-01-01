@@ -316,6 +316,24 @@ const checks = {
     ok('renderer: the art comes back after the graphics context is lost', a.lit > 0.01 && a.lit < 0.5, `lit ${(a.lit * 100).toFixed(1)}%`); await ctx.close()
   },
 
+  async fold(b, base) {
+    // folding or unfolding a phone switches between 80 and 36 lines with no reload, and without a flash or a dip
+    const size = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 664 } }, want = { desktop: '80 x 360', phone: '36 x 180' }
+    for (const look of ['dark', 'light']) for (const [from, to] of [['desktop', 'phone'], ['phone', 'desktop']]) {
+      const ctx = await b.newContext({ viewport: size[from], deviceScaleFactor: 1, colorScheme: look }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
+      await page.addInitScript(() => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(p) { super(p); window.theArt = this } } } }) })
+      await page.clock.install({ time: 12 * 7919 }); await page.goto(base + '/'); await page.clock.runFor(4000)
+      const counts = () => page.evaluate(() => `${theArt.cur.length} x ${theArt.cur[0].length / 2}`), start = await counts()
+      // the same canvas just before and just after the switch: total light, as distance from the background
+      const [d0, d1] = await page.evaluate(([l, p]) => { const light = () => { const d = window.artPixels(); let s = 0; for (let i = 0; i < d.length; i++) s += Math.abs(d[i] - d[i % 4]); return s }
+        theArt.draw(); const a = light(); theArt.density(l, p); theArt.draw(); return [a, light()] }, want[to].split(' x ').map(Number))
+      await page.evaluate(([l, p]) => theArt.density(l, p), want[from].split(' x ').map(Number))
+      await page.setViewportSize(size[to]); await page.waitForTimeout(200); await page.clock.runFor(3000); const end = await counts(), a = await sample(page)
+      ok(`fold (${look}): ${from} to ${to} changes the number of lines without a reload`, start === want[from] && end === want[to] && a.lit > 0.01 && !errors.length, `${start} -> ${end} ${errors.join(' | ')}`)
+      ok(`fold (${look}): ${from} to ${to} keeps the total light steady at the switch`, Math.abs(d1 / d0 - 1) < 0.15, `after/before ${(d1 / d0).toFixed(2)}`); await ctx.close()
+    }
+  },
+
   async airy(b, base) {
     // "fine and airy, never a solid mass": four shapes that used to fill in to a solid core, by seed, in both looks.
     // For each, the mean of the fullest 2% of 5 px patches, as a share of full contrast (1 = solid white, or solid ink in light).
