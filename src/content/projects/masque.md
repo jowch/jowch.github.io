@@ -18,4 +18,4 @@ Tooltips and selection still work in a static HTML export, so a notebook you sen
 
 ## Where it fits
 
-When you ask [Endeavor](/projects/endeavor/) for a plot you can explore, the agent uses Masque.
+Ask [Endeavor](/projects/endeavor/) for an interactive plot in a Julia notebook, and its agent uses Masque unless you name another package.

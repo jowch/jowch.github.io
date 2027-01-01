@@ -174,6 +174,10 @@ const checks = {
       const moved = Object.entries(got).flatMap(([v, g]) => Object.keys(g).filter(k => JSON.stringify(g[k]) !== JSON.stringify(got.home[k])).map(k => `${k} on ${v}: ${JSON.stringify([got.home[k], g[k]])}`))
       ok(`frame (${label}): name, menu, links and clock stay put across views`, !moved.length, moved.join('; ') || `${Object.keys(got).length} views`)
     }
+    // on a small laptop too, an open project must not cover or hide the line under the name
+    { const { ctx, page } = await open(b, base + '/projects/endeavor/', { viewport: { width: 1024, height: 700 } }); await page.waitForTimeout(700)
+      const o = await page.evaluate(() => { const p = document.querySelector('.tl p'), r = p.getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect(); return { shown: p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.height > 0, text: Math.round(r.right), card: Math.round(c.left) } })
+      ok('frame (1024 px): the line under the name stays beside an open project', o.shown && o.text < o.card, JSON.stringify(o)); await page.screenshot({ path: '/tmp/r1024.png' }); await ctx.close() }
     ok('frame: card text starts below the × on desktop and phone', !xs.length, xs.join('; '))
   },
 

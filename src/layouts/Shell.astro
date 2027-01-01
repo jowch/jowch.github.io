@@ -196,7 +196,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           if (view === 'home') return fit({ CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }, H)
           if (phone()) return { CX: W * 0.74, CY: 108, R: 66 }
           // keep in step with the card's widths in the styles below
-          const reading = view.includes('/'), free = W - (reading ? Math.min(760, W * 0.62) : Math.min(560, W * 0.46)) - 48
+          const reading = view.includes('/'), free = W - (reading ? Math.max(W * 0.46, Math.min(760, W - 468)) : Math.min(560, W * 0.46)) - 48
           return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * (reading ? 0.38 : 0.32) }, H)
         }
         // the art must keep clear of the corner text (its lines reach a little past R, hence the 8%). Where it already does, it stays exactly where it was; otherwise it
@@ -309,12 +309,11 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       :root { color-scheme: dark; --bg: #0b0c0d; --ink: #eef1f3; --ink-2: #c4cbd0; --mut: #8b959d; --dim: #5b656d; --accent: #f3c98b; --m: 48px;
         --text: #d9dee2; --intro: #aab3ba; --au: #7f8990; --ve: #7a848b; --rule: #1a1e21; --line: #3a4248; --scroll: #22272b;
         --card: rgba(11, 12, 13, .72); --card-edge: rgba(255, 255, 255, .07); --card-shadow: none;
-        /* one type scale for the corners and the card: caption, small, text, page title. Inside the card, headings are set
-           apart by colour and weight, not size, the way the name sits over the line about me */
+        /* two roles. Inside the panel, headings are set apart by colour and weight, not size, the way the name sits over the line about me */
         --t-s: 13.5px; --t-m: 15px; /* the corners: small, they stay in the background */
         --p-text: 17px; --p-title: 24px; /* the open panel: one step up, it is what you came to read. Its notes use --t-s */
         /* projects and posts: the widened card, and its text column. Figures use the card's full inner width */
-        --read: min(760px, 62vw); --wide: calc(var(--read) - 96px); --col: min(560px, var(--wide)) }
+        --read: max(46vw, min(760px, 100vw - 468px)); /* never reaches the line under the name */ --wide: calc(var(--read) - 96px); --col: min(560px, var(--wide)) }
       /* light look (porcelain, cobalt accents), shown when the device is set to light; the colours of the art are in the script */
       :root[data-theme='light'] { color-scheme: light; --bg: #e2e7eb; --ink: #0f1a24; --ink-2: #26343f; --mut: #4f5d69; --dim: #8893a0; --accent: #2346c8;
         --text: #1f2c37; --intro: #3a4855; --au: #52606c; --ve: #52606c; --rule: rgba(15, 26, 36, .09); --line: rgba(15, 26, 36, .28); --scroll: rgba(15, 26, 36, .18);
@@ -362,10 +361,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .reading .out { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0 32px } .reading article > p { margin-bottom: 18px }
       .reading article > p > a { color: var(--ink); border-bottom: 1px solid var(--line) } .reading article > p > a:hover { color: var(--accent); border-color: currentColor }
       .reading figure { margin: 32px calc((var(--col) - var(--wide)) / 2) } .reading img, .reading video { display: block; width: 100%; height: auto; border-radius: 10px } .reading figcaption { font-size: var(--t-s); color: var(--mut); margin-top: 10px }
-      .reading pre { overflow-x: auto; font-size: var(--t-s); line-height: 1.6; padding: 14px 18px; border: 1px solid var(--rule); border-radius: 8px } .reading code { font-size: .88em } .reading pre code { font-size: inherit }
+      .reading pre { overflow-x: auto; font-size: var(--t-s); line-height: 1.6; padding: 14px 18px; border: 1px solid var(--rule); border-radius: 8px } .reading code { font-size: .88em } .reading pre code { font-size: inherit } .reading strong { font-weight: 450; color: var(--ink) }
       @keyframes arrive { from { opacity: 0 } }
       /* the widened card reaches under the line about me on narrower windows */
-      @media (max-width: 1279px) { body[data-reading='true'] .tl p { visibility: hidden } }
       body[data-view='notfound'] .card { bottom: auto; height: 240px }
       .card .u { color: var(--ink); border-bottom: 1px solid var(--line) } .card .u:hover { color: var(--accent); border-color: currentColor }
       @media (max-width: 719px) {
