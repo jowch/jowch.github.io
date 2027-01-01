@@ -136,27 +136,20 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
         const card = document.getElementById('card')
         const phone = () => innerWidth < 720
-        // on phones the keyboard and browser bars shrink the window's height; the art keeps the tallest height seen at
-        // this width, so it doesn't jump up over the name when the keyboard opens
-        let tallW = innerWidth, tallH = innerHeight
-        const layoutH = () => {
-          if (!phone()) return innerHeight
-          if (innerWidth !== tallW) { tallW = innerWidth; tallH = innerHeight } else tallH = Math.max(tallH, innerHeight)
-          return tallH
-        }
         // where the art sits: centred at home; beside the card (desktop) or above the sheet (phone) otherwise
         const place = (view) => {
-          const W = innerWidth, H = layoutH()
+          const W = innerWidth, H = innerHeight
           if (view === 'home') return fit({ CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }, H)
           if (phone()) return { CX: W * 0.74, CY: 108, R: 66 }
           const free = W - Math.min(560, W * 0.46) - 48
           return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * 0.32 }, H)
         }
         // the art must keep clear of the corner text (its lines reach a little past R, hence the 8%). Where it already does, it stays exactly where it was; otherwise it
-        // moves up or down as little as it can, and shrinks only if moving isn't enough (short windows, phone keyboards)
+        // moves up or down as little as it can, and shrinks only if moving isn't enough (short windows, or a phone keyboard
+        // shrinking the window: the corners move up with it, and the art fits between them)
         function fit(g, H) {
           const gap = 16, rects = ['.tl', '.tr', '.bl', '.br'].map(sel => document.querySelector(sel).getBoundingClientRect()).filter(r => r.width)
-            .map(r => r.top > innerHeight / 2 ? { l: r.left, r: r.right, t: H - (innerHeight - r.top), b: H - (innerHeight - r.bottom) } : { l: r.left, r: r.right, t: r.top, b: r.bottom })
+            .map(r => ({ l: r.left, r: r.right, t: r.top, b: r.bottom }))
           const clear = (cx, cy, R) => rects.every(q => Math.hypot(Math.max(q.l - cx, 0, cx - q.r), Math.max(q.t - cy, 0, cy - q.b)) >= R * 1.08 + gap)
           for (let k = 0; k <= 12; k++) {
             const R = g.R * (1 - k * 0.05)
@@ -169,7 +162,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const art = window.LineArt ? new window.LineArt(phone() ? { lines: 36, points: 180 } : { lines: 80 }) : null
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
-          art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: layoutH(), BG: '#0b0c0d' }, goal))
+          art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: '#0b0c0d' }, goal))
           if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
           // add ?fps to the address to see the frame rate and the art's script time per frame, e.g. on a phone
           if (/[?&]fps\b/.test(location.search)) {
@@ -192,7 +185,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (!gliding) { gliding = true; requestAnimationFrame(glide) }
           }
           moveArt()
-          addEventListener('resize', () => { art.resize(innerWidth, layoutH()); goal = place(view); moveArt() })
+          addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
         }
         const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen', notfound: 'Not found · Jonathan Chen' }
         const paths = { home: '/', research: '/research/', publications: '/publications/' }
