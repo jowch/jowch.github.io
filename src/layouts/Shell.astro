@@ -274,11 +274,12 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (!gliding) { gliding = true; Object.assign(lead, { CX: art.CX, CY: art.CY, R: art.R }); requestAnimationFrame(glide) }
           }
           house(); moveArt()
-          // runs after every change of the page's size, once its styles are up to date
-          new ResizeObserver(() => {
+          // runs after every change of the page's size or layout, once its styles are up to date (the text's own box changes with the layout)
+          const fitted = new ResizeObserver(() => {
             const [w, h] = size(), d = detail(); if (w !== W || h !== H) { W = w; H = h; art.density(d.lines, d.points); art.resize(W, H) }
-            house(); goal = place(view); moveArt()
-          }).observe(stage)
+            house(); goal = place(view); moveArt(); edges()
+          })
+          fitted.observe(stage); fitted.observe(scroll)
           // switching looks: the background swaps and the lines glide to the new colours (the engine eases colours toward the shape's palette)
           addEventListener('themechange', () => {
             const l = look(); Object.assign(art.props, { palettes: l.palettes, blend: l.blend, alpha: l.alpha }); art.BG = l.BG
@@ -434,7 +435,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         :root { --layout: stacked; --m: 22px; --list: 100%; --read: 100%; --wide: 100%; --col: 100%; --top: calc(54px + env(safe-area-inset-top)); --low: max(16px, env(safe-area-inset-bottom) - 8px); --bot: calc(38px + var(--low)) } /* --low: the home bar's space counts as part of the bottom margin, not on top of it */
         .tl { width: auto; top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { max-width: 300px }
         .tr { top: auto; right: auto; left: var(--m); bottom: var(--low); gap: 26px }
-        .bl { bottom: calc(44px + var(--low)); gap: 16px; transition: opacity .3s }
+        .bl { bottom: calc(44px + var(--low)); gap: 16px }
+        :is(.tl p, .bl) { transition: opacity .3s .12s } /* once the page that closes has faded out */
         /* the social links are on home only, so the text can use their row */
         body:not([data-view='home']) :is(.tl p, .bl) { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s }
         .card { inset: 0 }
@@ -442,10 +444,14 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         body:not([data-view='home']) .card { transition: none } body[data-view='home'] .card { transform: none }
         .card-scroll #art { z-index: -1 } .card.opening :is(.in, .x) { animation: arrive .3s ease .28s both }
         /* frosted bars behind the name and the menu, there only while something is under them */
-        .card::before, .card::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; background: linear-gradient(var(--to), var(--card), var(--bg) 85%); backdrop-filter: blur(14px); pointer-events: none; opacity: 0; transition: opacity .2s }
+        .card::before, .card::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; background: linear-gradient(var(--to), var(--card), var(--bg) 85%); backdrop-filter: blur(14px); pointer-events: none; opacity: 0; transition: opacity .2s, background-color .3s }
         /* they end in the page's own colour at the edge of the screen, so they run on into the browser's bars */
         .card::before { --to: to top; top: 0; height: var(--top); border-bottom: 1px solid var(--card-edge) } .card::after { --to: to bottom; bottom: 0; height: var(--bot); border-top: 1px solid var(--card-edge) }
         .card[data-above]::before, .card[data-below]::after { opacity: 1 }
+        /* while pages change, nothing may show through the bars, and a browser can drop the blur for a moment then. So the text that leaves
+           stops at the bars, and the bottom bar is solid until the text that arrives has settled */
+        .card-scroll.ghost { clip-path: inset(var(--top) 0 var(--bot)) }
+        body:not([data-view='home']) .card.sizing::after { background-color: var(--bg); transition: opacity .1s }
         .x, .up { z-index: 2; color: var(--ink-2) } /* brighter than on the plain background, to read over the glass */
         .card-scroll { --fade: none; top: 0; padding: calc(212px + env(safe-area-inset-top)) 22px calc(var(--bot) + 24px); scroll-padding: 80px }
         .x { top: calc(14px + env(safe-area-inset-top)); right: 11px } .up { left: auto; right: 62px; top: calc(14px + env(safe-area-inset-top)) }

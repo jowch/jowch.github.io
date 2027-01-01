@@ -284,6 +284,20 @@ const checks = {
           const d = g.getImageData(0, 0, c.width, 1).data; let m = 0; for (let k = 0; k < d.length; k++) if (k % 4 < 3) m = Math.max(m, Math.abs(d[k] - bg[k % 4])); return m }, 'data:image/png;base64,' + png.toString('base64'))
         const on = await p.evaluate(y => getComputedStyle(document.getElementById('card'), y ? '::after' : '::before').opacity, y); if (off > 1 || on !== '1') seam.push(`${look} ${y ? 'bottom' : 'top'}: off by ${off}, opacity ${on}`) } }
     ok('small (outer): at the screen edges the bars end in the page\'s own colour, in both looks', !seam.length, seam.join('; '))
+    // changing or closing a page: nothing shows through the bars, even while the browser drops their blur, as Safari can. Steps the fades by hand, 32 ms at a time
+    const leaks = []; await Promise.all([['publications', 'projects', 400], ['projects', 'publications', 0], ['publications', 'home', 400]].map(async ([from, to, y]) => {
+      const c = await b.newContext({ viewport: { width: 382, height: 580 }, colorScheme: 'dark' }), q = await c.newPage(); await q.clock.install({ time: 12 * 7919 }); await q.clock.pauseAt(12 * 7919 + 1)
+      await q.goto(base + `/${from}/`); await q.clock.runFor(2000); await q.addStyleTag({ content: '#art, .corner { visibility: hidden !important } .card::before, .card::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important }' })
+      await q.evaluate(y => { document.querySelector('.card-scroll').scrollTop = y }, y); await q.waitForTimeout(400)
+      await q.evaluate(to => { document.querySelector(to === 'home' ? '#close' : `.menu a[data-go=${to}]`).click(); for (const a of document.getAnimations()) { a.pause(); a.at = 0 } }, to)
+      for (let t = 32; t <= 480; t += 32) {
+        await q.evaluate(() => { for (const a of document.getAnimations()) { if (a.at === undefined) { a.pause(); a.at = 0 } a.at += 32; if (a.at >= a.effect.getComputedTiming().endTime) a.finish(); else a.currentTime = a.at } }); await q.clock.runFor(32)
+        for (const [bar, clip] of [['bottom', { x: 20, y: 528, width: 340, height: 50 }], ['top', { x: 20, y: 2, width: 300, height: 50 }]]) {
+          const edge = await q.evaluate(async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0)
+            const d = g.getImageData(0, 0, c.width, c.height).data; let m = 0; for (let k = 0; k < d.length - 4; k += 4) m = Math.max(m, Math.abs(d[k] - d[k + 4])); return m }, 'data:image/png;base64,' + (await q.screenshot({ clip })).toString('base64'))
+          if (edge > 6) leaks.push(`${from} to ${to}, ${bar} bar at ${t} ms: ${edge}`) } }
+      await c.close() }))
+    ok('small (outer): changing or closing a page never flashes text through the bars, even without their blur', !leaks.length, leaks.slice(0, 4).join('; '))
     const glass = await p.evaluate(() => { const c = document.getElementById('card'); return [getComputedStyle(c, '::before').backdropFilter, getComputedStyle(c, '::after').backdropFilter, getComputedStyle(c).backdropFilter] })
     ok('small (outer): both bars blur what is under them, and the page itself has no glass', glass.join() === 'blur(14px),blur(14px),none', glass.join(', '))
     // the home bar's space is part of the bottom margin, not added to it (his note of 11:51 UTC). 27 px is what his inner display reports
