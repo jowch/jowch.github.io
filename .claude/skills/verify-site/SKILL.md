@@ -1,0 +1,104 @@
+---
+name: verify-site
+description: How to prove that jowch.github.io (Jonathan Chen's Astro personal site with the generative line-art home) still works and still follows his design rules. Use after any change to the site, and before reporting that a page, the line art, drawing, navigation or the phone layout works.
+---
+
+# Verify jowch.github.io
+
+The site is static Astro, deployed to GitHub Pages from `main` by `.github/workflows/pages.yml`.
+Home, Research and Publications are one screen (`src/layouts/Shell.astro`): generative line art
+(`public/lineart.js`) fills the window, the frame sits in the four corners, and Research and
+Publications open on a glass card, each at its own URL. Project pages (`/projects/*`) and the
+404 page still use the older layout (`src/layouts/Base.astro`).
+
+## Set up
+
+- Node 22.12 or newer, then `npm ci` and `npm run build`. The build writes `dist/` and needs no network.
+- Do not run `npm run pubs` to verify. It rewrites `pubs.yml`, which is committed data, and it needs
+  `api.crossref.org`, which sandboxes often block.
+- Playwright with Chromium must be importable (`require('playwright')`). `ffmpeg` is needed only for the motion recording.
+
+## Run the checks
+
+```
+npm run build
+node .claude/skills/verify-site/scripts/check-site.cjs            # about 90 s, exits 1 on any failure
+node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   # one group while you fix it
+```
+
+It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
+timing below is exact art time. Groups: `content`, `navigation`, `frame`, `alive`, `timing`,
+`drawing`, `touch`, `reducedMotion`, `projects`. The file and link checks always run.
+Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
+
+Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
+
+## What each check proves, and what it compares against
+
+Each rule below is something Jonathan asked for. The script tests the rule, not the current code.
+
+| Feature | Correct result | Reference the code didn't produce |
+|---|---|---|
+| Pages and links | Home, `/research/`, `/publications/`, `/projects/` and one page per `src/content/projects/*.md`, plus `404.html`. Every internal `href`/`src` and `#anchor` resolves in `dist/`. No `/cv/` page or link until the CV is updated (issue #3). | The file list in `src/content/projects/`. Links to `/<Name>.jl/` are other repos' docs on the same domain and are skipped. |
+| Content | Publications lists every entry in `pubs.yml` that has a title and authors, newest first, with Jonathan's name highlighted in each author list. Research shows every area in `src/data/research.yml`, and every DOI it cites is in `pubs.yml`. | `pubs.yml` itself. To check an entry's metadata, open `https://doi.org/<doi>`. |
+| Navigation | A menu item opens the card at its own URL with the right title, and marks itself with `aria-current="page"`. Clicking the open item again, ×, or Esc closes it and returns to `/`. Closing a card opened from home steps back to that home history entry, so Back never reopens a closed card (Forward does). Switching from one card to the other replaces the history entry. After loading `/research/` directly and closing, Back reopens it. No script errors. | His choice of the "Corners" layout (2027-01-01). |
+| Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research and Publications, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
+| Art is alive | The canvas shows lines on dark (1% to 50% of pixels lit) and changes from second to second. | None. Look at the screenshots. |
+| Shape timing | The first shape holds for 9 s, then a new one starts. No 50 ms step is more than 2× the steps around it. | His rule: transitions are seamless, with no skips or snaps. |
+| Drawing | A drag on the art becomes the next shape 3 s after the last stroke ends. Each new stroke restarts the 3 s wait, and all strokes drawn before the change are used together (the test draws a smiley: two eyes and a mouth). Leaving a drawing 9 s later fades smoothly, with no pop in brightness. A drag that starts on the card or a link does not draw. | His rules of 02:32, 03:00 and 03:21 UTC on 2027-01-01. A drawn circle should come back as a ring, and the smiley as two eyes and a mouth. |
+| Touch | A finger drag on a phone draws, and the page does not scroll. | None beyond the drawing rules. On 2027-01-01 at 05:00 UTC Jonathan asked to turn drawing off on phones ("It's a bit weird"). When that change lands, flip this check: a finger drag must not change the shape, and the page still must not scroll. |
+| Reduced motion | With `prefers-reduced-motion: reduce`, the art is drawn once and holds still. A drawing still replaces the shape, in one step, 3 s after the last stroke, and then holds. | The OS setting. |
+| Project pages | Each loads with a heading and no script errors. | — |
+
+The script reads the engine's state only through the caption under the art (`#rule`). It reads
+"your drawing (N strokes) …" when a drawing is the current shape, and ends in "seed <n>" otherwise.
+The engine object is private to the page's script. If the caption's wording changes, update the
+regular expressions in `check-site.cjs`. Do not weaken them.
+
+## Look at it
+
+Open these from `/tmp/site-check/` after every run:
+
+- `desktop-home.png`, `phone-home.png`: dark background, fine airy lines centred, the four corners readable and never covered.
+- `desktop-research.png`, `desktop-publications.png`, and the `phone-` versions: the card sits inside the corner text and does not cover it. The art moves into the free space and still has room. He rejected a layout because its panel made "the creature" (the line art) feel cramped.
+- `desktop-drawing-circle.png` shows a ring. `desktop-drawing-smiley.png` shows two eyes and a mouth as separate marks. If lines join the eyes to the mouth, the hidden pen-up links are showing. There should be no visible rotating circles or arms.
+- `reduced-motion-drawing.png`: the drawn circle as a ring, drawn in one step.
+- `desktop-mid-change.png`: a shape part-way through a change. Lines should be bent between shapes, not cross-faded.
+
+For motion, record it in real time and look at the contact sheet:
+
+```
+npx astro preview --port 4321 &
+node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site-motion/motion.webm and contact-sheet.png
+```
+
+## Things that give a wrong answer that looks right
+
+- The art's time is not wall time. Each frame adds at most 40 ms, so a slow headless browser runs the art slower than the clock, and a real-time recording shows the 9 s change late. Check timing with the faked clock (`page.clock`), as the script does, not with `waitForTimeout`.
+- The seed comes from `Date.now()`, so shapes differ from run to run. Never compare screenshots pixel by pixel.
+- The × sits at the top right of the card. Check in the Research and Publications screenshots that card text never sits under it. He reported text scrolling under it on 2027-01-01, and a fix giving it its own strip was in progress.
+- The art pauses when the tab is hidden (`visibilitychange`) and freezes under reduced motion. A frozen canvas in a background tab is not a bug.
+- The card's slide-in is a CSS transition on the real clock. Wait about 700 ms before measuring it.
+- `public/lineart.js` is copied into `dist/` unchanged. After editing it, rebuild before running the checks, or you test the old file.
+- Touch is tested with emulated input through the Chrome DevTools Protocol. Drawing against scrolling on a real phone is still unchecked. Say so when you report.
+- The Pages workflow builds pull requests, but no Actions run has appeared on some PRs. Don't treat a missing red X as a passing build. Build locally.
+
+## Prove the checks can still fail
+
+After changing a check, break a copy of the build and confirm that the check fails. For example:
+
+```
+cp -r dist /tmp/broken
+sed -i 's/this.props.change ?? 9/this.props.change ?? 5/' /tmp/broken/lineart.js     # timing must fail
+node .claude/skills/verify-site/scripts/check-site.cjs --dist /tmp/broken --only timing
+```
+
+Breakages that each check caught when this skill was written: closing the card by pushing a new home entry instead of stepping back, the shape interval at 5 s, the drawing wait at 1 s,
+positions snapping 1 s into a change, brightness switching instantly, the menu moved on Research,
+Jonathan's highlight removed from one paper, reduced motion ignored, touch moves ignored, and drags on the card counted as drawing.
+
+## When the site changes
+
+If a check fails, find out whether the site or the check is wrong. Each row above is one of
+Jonathan's rules. If he changes a rule, update the row and the check together, and say which of his messages changed it.
+If the site broke a rule, report it and leave the rule alone. Add a row and a check when a new page or behaviour appears.
