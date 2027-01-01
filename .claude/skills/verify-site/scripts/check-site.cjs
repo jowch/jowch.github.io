@@ -249,6 +249,19 @@ const checks = {
         const top = (q) => document.querySelector(q).getBoundingClientRect().top, was = top('[data-pane]:not([hidden]) h1'), shown = new Promise(r => new MutationObserver((m, o) => { if (document.querySelector('.ghost h1')) { o.disconnect(); r() } }).observe(document.getElementById('card'), { childList: true }))
         document.querySelector(sel).click(); await shown; return top('.ghost h1') - was }, sel); if (Math.abs(d) > 0.5) held.push(`${w}x${h} ${sel}: moves ${d} px`); await p.waitForTimeout(600) } }
     ok('small: the page being left holds still while it fades out', !held.length, held.join('; '))
+    // his steps: scroll a page on the inner display in landscape, then rotate to portrait. On his phone the window had its new size before the script heard of the new layout, so here
+    // matchMedia answers for the old layout, or the resize event never comes. The art must still end at the top of the page
+    const lost = []; await Promise.all(['late layout', 'no resize event'].map(async (how) => {
+      const c = await b.newContext({ viewport: { width: 864, height: 583 }, colorScheme: 'dark' }), q = await c.newPage()
+      await q.addInitScript((how) => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(z) { super(z); window.theArt = this } } } })
+        if (how === 'late layout') { const mm = window.matchMedia.bind(window); window.matchMedia = (t) => { const m = mm(t); return /width/.test(t) ? { get matches() { return window.old ?? m.matches }, addEventListener() {} } : m } }
+        else window.addEventListener('resize', e => e.stopImmediatePropagation(), true) }, how)
+      await q.clock.install({ time: 12 * 7919 }); await q.goto(base + '/publications/'); await q.clock.runFor(2000)
+      await q.evaluate(() => { document.querySelector('.card-scroll').scrollTop = 162; window.old = true })
+      await q.setViewportSize({ width: 585, height: 867 }); await q.waitForTimeout(150); await q.clock.runFor(3000)
+      const g = await q.evaluate(() => { const r = document.getElementById('art').getBoundingClientRect(), s = document.querySelector('.card-scroll'); return { x: Math.round(theArt.CX), y: Math.round(theArt.CY + r.top + s.scrollTop), r: Math.round(theArt.R), w: r.width } })
+      if (Math.abs(g.x - 398) > 2 || Math.abs(g.y - 131) > 2 || g.r !== 70 || g.w !== 585) lost.push(`${how}: ${JSON.stringify(g)}`); await c.close() }))
+    ok('small (inner): rotating a scrolled page to portrait never leaves the art on the text, even when the browser reports the new layout late', !lost.length, lost.join('; '))
     // the browser scrolls the art itself, so it can't lag behind the text: with the page's own script held, it still moves
     await p.setViewportSize({ width: 382, height: 580 }); await load('/projects/endeavor/')
     const rides = await p.evaluate(() => { const c = document.getElementById('art'), s = document.querySelector('.card-scroll'), a = c.getBoundingClientRect().top; s.scrollTop = 90; const d = a - c.getBoundingClientRect().top; s.scrollTop = 0; return d })
@@ -264,6 +277,13 @@ const checks = {
             const d = g.getImageData(0, 0, c.width, c.height).data; let m = 99; for (let k = 0; k < d.length; k += 4) { const l = lum([d[k], d[k + 1], d[k + 2]]); m = Math.min(m, (Math.max(l, t) + 0.05) / (Math.min(l, t) + 0.05)) } return m }, ['data:image/png;base64,' + png.toString('base64'), ink, sel])
           low.push([+worst.toFixed(1), `${look} ${sel} at ${y}`]) } } }
     low.sort((a, b) => a[0] - b[0]); ok('small (outer): the name, "All projects" and the menu stay readable over what scrolls under them', low[0][0] >= 4.5, `lowest contrast ${low[0].join(', ')}`)
+    // at the edges of the screen both bars are exactly the page's colour, so they run on into the browser's own bars
+    const seam = []; for (const look of ['dark', 'light']) { await p.emulateMedia({ colorScheme: look }); await load('/publications/'); await scrollTo(300); await p.waitForTimeout(400)
+      for (const y of [0, 579]) { const png = await p.screenshot({ clip: { x: 0, y, width: 382, height: 1 } })
+        const off = await p.evaluate(async (src) => { const bg = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number), i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = 1; const g = c.getContext('2d'); g.drawImage(i, 0, 0)
+          const d = g.getImageData(0, 0, c.width, 1).data; let m = 0; for (let k = 0; k < d.length; k++) if (k % 4 < 3) m = Math.max(m, Math.abs(d[k] - bg[k % 4])); return m }, 'data:image/png;base64,' + png.toString('base64'))
+        const on = await p.evaluate(y => getComputedStyle(document.getElementById('card'), y ? '::after' : '::before').opacity, y); if (off > 1 || on !== '1') seam.push(`${look} ${y ? 'bottom' : 'top'}: off by ${off}, opacity ${on}`) } }
+    ok('small (outer): at the screen edges the bars end in the page\'s own colour, in both looks', !seam.length, seam.join('; '))
     const glass = await p.evaluate(() => { const c = document.getElementById('card'); return [getComputedStyle(c, '::before').backdropFilter, getComputedStyle(c, '::after').backdropFilter, getComputedStyle(c).backdropFilter] })
     ok('small (outer): both bars blur what is under them, and the page itself has no glass', glass.join() === 'blur(14px),blur(14px),none', glass.join(', '))
     // the home bar's space is part of the bottom margin, not added to it (his note of 11:51 UTC). 27 px is what his inner display reports
