@@ -110,10 +110,10 @@ const readable = () => { const x = document.getElementById('close').getBoundingC
   return { x: Math.round(x.bottom), xLeft: Math.round(x.left), right: Math.round(c.right - parseFloat(own.paddingRight)), text: Math.round(c.top + top), bottom: Math.round(c.bottom - bot) } }
 async function drag(page, pts, steps = 6) { await page.mouse.move(...pts[0]); await page.mouse.down(); for (const q of pts.slice(1)) await page.mouse.move(...q, { steps }); await page.mouse.up() }
 // two fingers, the second a moment after the first, as on a real phone, moving apart
-async function pinch(page, cdp, x, y) {
+async function pinch(page, cdp, x, y, y2 = y) {
   const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, id) => ({ x: p[0], y: p[1], id })) })
-  await send('touchStart', [[x - 20, y]]); await page.waitForTimeout(60); await send('touchStart', [[x - 20, y], [x + 20, y]])
-  for (let i = 1; i <= 12; i++) { await send('touchMove', [[x - 20 - 8 * i, y], [x + 20 + 8 * i, y]]); await page.waitForTimeout(16) }
+  await send('touchStart', [[x - 20, y]]); await page.waitForTimeout(60); await send('touchStart', [[x - 20, y], [x + 20, y2]])
+  for (let i = 1; i <= 12; i++) { await send('touchMove', [[x - 20 - 8 * i, y], [x + 20 + 8 * i, y2]]); await page.waitForTimeout(16) }
   await send('touchEnd', []); await page.waitForTimeout(300)
 }
 const circle = (cx, cy, r, n = 24) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)])
@@ -425,6 +425,12 @@ const checks = {
     ok('touch: a finger drag does not scroll the page', await page.evaluate(() => scrollY) === 0)
     await page.screenshot({ path: path.join(OUT, 'phone-after-touch.png') })
     await ctx.close()
+    // a pinch that starts on the intro text zooms, even when its second finger lands on the art
+    const p4 = await open(b, base + '/', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), c4 = await p4.ctx.newCDPSession(p4.page); await p4.page.clock.runFor(1500)
+    const at = await p4.page.evaluate(() => { const r = document.querySelector('.tl p').getBoundingClientRect(); return [r.top + r.height / 2, document.elementFromPoint(140, r.bottom + 60).id] })
+    await pinch(p4.page, c4, 120, at[0], at[0] + 80); const z4 = await p4.page.evaluate(() => visualViewport.scale)
+    ok('touch: a pinch from the intro text onto the art zooms', at[1] === 'art' && z4 > 1.3, `scale ${z4.toFixed(2)}`)
+    await p4.ctx.close()
     // with a page open, a finger that starts on the small art still scrolls the text
     const p2 = await open(b, base + '/publications/', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), c2 = await p2.ctx.newCDPSession(p2.page)
     await p2.page.clock.runFor(1500)
@@ -437,6 +443,14 @@ const checks = {
     await pinch(p2.page, c2, 195, 400); const z2 = await p2.page.evaluate(() => visualViewport.scale)
     ok('touch: with a page open, a pinch zooms', z2 > 1.5, `scale ${z2.toFixed(1)}`)
     await p2.ctx.close()
+    // text open beside the art: the finger steers, but its touch isn't blocked, so iOS lets a second finger scroll the text
+    const p3 = await open(b, base + '/publications/', { ...devices['iPhone 13'], viewport: { width: 864, height: 583 }, deviceScaleFactor: 1 }), c3 = await p3.ctx.newCDPSession(p3.page)
+    await p3.page.clock.runFor(1500); const x0 = centroidX(await sample(p3.page))
+    await p3.page.evaluate(() => addEventListener('touchstart', e => { window.held = [e.target.id, e.defaultPrevented] }))
+    await c3.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 60, y: 290 }] }); await p3.page.clock.runFor(3000)
+    const x1 = centroidX(await sample(p3.page)), got = await p3.page.evaluate(() => window.held)
+    ok('touch: beside an open page the art follows a finger without blocking the touch', got[0] === 'art' && got[1] === false && x1 < x0 - 0.03, `blocked: ${got[1]}, centre ${Math.round(x0 * 864)} -> ${Math.round(x1 * 864)}, finger at 60`)
+    await p3.ctx.close()
   },
 
   async reducedMotion(b, base) {

@@ -240,7 +240,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
           let [W, H] = size()
-          art.mountPage(cv, stage, Object.assign({ W, H, BG: look().BG }, goal))
+          art.mountPage(cv, stage, Object.assign({ W, H, BG: look().BG, hold: () => body.dataset.view === 'home' }, goal))
           if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
           // add ?fps to the address to see the frame rate and the art's script time per frame, e.g. on a phone
           if (/[?&]fps\b/.test(location.search)) {
@@ -386,7 +386,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .stage { position: fixed; inset: 0; overflow: hidden }
       #art { position: absolute; left: 0; top: 0; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
       /* a finger on the art steers it. Inside the scrolling page (stacked layout, page open) a finger still scrolls */
-      .stage > #art { touch-action: none }
+      .stage > #art { touch-action: pinch-zoom }
       .corner { position: absolute; font-size: var(--t-s); color: var(--mut); z-index: 2 }
       .tl { left: var(--m); top: var(--m); width: 330px } .tl p { margin: 6px 0 0; line-height: 1.5 }
       .tl .name { font-size: var(--t-m); font-weight: 300; color: var(--ink) } .name-h { margin: 0; font: inherit }

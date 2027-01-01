@@ -412,8 +412,9 @@ class LineArt extends Shim {
     // holding a finger still on the art brings up iOS's text selection magnifier, and user-select: none alone
     // hasn't stopped it in every iOS version (webkit.org bugs 231161 and 296492).
     // The price is that a pinch on the art no longer zooms; one that starts on text still does. Touches at the sides are
-    // left to the browser, for its back and forward swipes
-    cv.addEventListener('touchstart', (e) => { const x = e.changedTouches[0].clientX; if (e.cancelable && x > 24 && x < window.innerWidth - 24) e.preventDefault(); }, { passive: false });
+    // left to the browser, for its back and forward swipes. While text is open beside the art nothing is blocked (o.hold),
+    // because that would also keep a second finger from scrolling the text; user-select: none has to do there
+    cv.addEventListener('touchstart', (e) => { const x = e.changedTouches[0].clientX; if (e.cancelable && e.touches.length === 1 && (!o.hold || o.hold()) && x > 24 && x < window.innerWidth - 24) e.preventDefault(); }, { passive: false });
     const end = (e) => {
       if (!mouse(e)) { if (e.pointerId === this.finger) { this.finger = null; h.leave(); } return; }
       const had = !!this.drag; h.up();
