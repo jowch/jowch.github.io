@@ -23,13 +23,13 @@ shell. Only the hidden CV page still uses the older layout (`src/layouts/Base.as
 
 ```
 npm run build
-node .claude/skills/verify-site/scripts/check-site.cjs            # 1.5 to 2 minutes, exits 1 on any failure
+node .claude/skills/verify-site/scripts/check-site.cjs            # 2 to 3 minutes, exits 1 on any failure
 node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   # one group while you fix it
 ```
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
-`placement`, `drawing`, `touch`, `reducedMotion`, `renderer`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `theme` and `airy`, which cover both looks. The file and link checks always run.
+`placement`, `drawing`, `touch`, `reducedMotion`, `renderer`, `fold`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `renderer`, `fold`, `airy` and `theme`, which cover both looks. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
@@ -49,6 +49,7 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Art placement | Opening a card moves the art into the free space beside it, and closing brings it back to the centre. This holds with reduced motion too, where the art jumps instead of gliding. | His rule: keep the creature roomy, never cramped by the card. |
 | Art is alive | The canvas shows lines that stand out from the background (1% to 50% of pixels) and changes from second to second. It starts breathing as soon as the page loads, and its outline has grown by over 1% at 2.5 s. | His note of 2027-01-01, 09:02 UTC, that the first breath came too slowly. For the rest, none. Look at the screenshots. |
 | Renderer | The art is drawn with WebGL 2, all lines in one draw call. The 2D canvas fallback (no WebGL, Lockdown Mode, an emulated chip, shaders that fail to build) gives the same picture in both looks, and the art comes back after the graphics context is lost. | His phone dropped to 40 fps on 2027-01-01 at 09:25 UTC, when the art took hundreds of 2D strokes a frame. Frame rate itself needs a real phone: open `/?fps`. |
+| Fold and unfold | Crossing the 720 px width with the page open switches the art between 80 lines (desktop layout) and 36 (phone layout) without a reload. The shape keeps its outline and the total light stays steady at the switch. | His asks for fewer lines on phones (2027-01-01, 06:21 UTC) and for motion that never snaps or pops. His phone has two displays. |
 | Art is airy | Four shapes that used to fill in to a solid core stay open, in both looks, on desktop and in the small art beside an open card on a phone. Their densest places keep a soft glow (dark) or full colour (light), but don't clip to one flat patch. The check averages the fullest 2% of 5 px patches against a limit for each view. | His rule: lines are fine and airy, never a solid mass. He asked for the fix on 2027-01-01 at 07:50 UTC, and at 08:59 UTC for a halfway version that keeps some brightness. |
 | Shape timing | The first shape holds for 9 s, then a new one starts. No 50 ms step is more than 2× the steps around it. | His rule: transitions are seamless, with no skips or snaps. |
 | Drawing | A drag on the art becomes the next shape 3 s after the last stroke ends. Each new stroke restarts the 3 s wait, and all strokes drawn before the change are used together (the test draws a smiley: two eyes and a mouth). Leaving a drawing 9 s later fades smoothly, with no pop in brightness. A drag that starts on the card or a link does not draw. | His rules of 02:32, 03:00 and 03:21 UTC on 2027-01-01. A drawn circle should come back as a ring, and the smiley as two eyes and a mouth. |

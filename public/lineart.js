@@ -21,12 +21,12 @@ class LineArt extends Shim {
     const sts = (this.strokes || []).filter(st => this.t - st.end <= 60); this.strokes = [];
     const multi = sts.some(st => st.len > 0);
     const seed = (Date.now() % 100000000) >>> 0; this.seed = seed;
-    const M = this.M, TAU = Math.PI * 2, base = new Float32Array(M * 2);
+    const TAU = Math.PI * 2;
     const f2 = (v) => (+v).toFixed(2);
     // one process: a few circles rolling on circles (a short Fourier series); speeds 1 + m·n give m-fold symmetry
     const m = Math.floor(this.rnd(2, 9)), n = 1 + Math.floor(this.rnd(1, 4)), fs = [1], as = [1], ps = [0];
     while (fs.length < n) { const f = 1 + m * Math.floor(this.rnd(1, 4)) * (this.rand() < 0.5 ? -1 : 1); if (fs.includes(f) || Math.abs(f) > 16) continue; fs.push(f); as.push(this.rnd(0.12, 0.45) / Math.pow(fs.length - 1, 0.6)); ps.push(this.rnd(0, TAU)); }
-    const sy = this.synth(fs.map((f, q) => [f, as[q] * Math.cos(ps[q]), as[q] * Math.sin(ps[q])])); for (let i = 0; i < 2 * M; i++) base[i] = sy.base[i] / sy.mx;
+    const co = fs.map((f, q) => [f, as[q] * Math.cos(ps[q]), as[q] * Math.sin(ps[q])]), base = this.loopOf(co);
     let label = 'z = ' + fs.map((f, q) => (q ? f2(as[q]) + '·' : '') + 'e^(' + (f === 1 ? '' : f === -1 ? '-' : f) + 'iθ)').join(' + ');
     const law = this.pick(['nested', 'nested', 'ring', 'geometric']);
     const r0 = +this.rnd(0.12, 0.45).toFixed(2);
@@ -37,9 +37,10 @@ class LineArt extends Shim {
     const cx = inside ? Math.max(-200, Math.min(200, this.mx - this.CX)) : 0, cy = inside ? Math.max(-120, Math.min(120, this.my - this.CY)) : 0;
     let groups = null;
     if (multi) { groups = this.buildGroups(sts); label = 'your drawing (' + sts.length + (sts.length === 1 ? ' stroke' : ' strokes') + ') as one loop of ' + groups[0].K * 2 + ' circles'; }
-    return { base, groups, law, cx, cy, r0, off, turn, pal, rings: this.rand() < 0.7 ? 1 : 2, spin: multi ? 0 : this.rnd(-0.05, 0.05),
+    return { co, sts, base, groups, law, cx, cy, r0, off, turn, pal, rings: this.rand() < 0.7 ? 1 : 2, spin: multi ? 0 : this.rnd(-0.05, 0.05),
       label: label + '   ·   seed ' + seed };
   }
+  loopOf(co){ const sy = this.synth(co); return sy.base.map(v => v / sy.mx); }
   synth(co, ink){
     // the one engine: a loop made of circles. co = [[speed k, re, im], ...]; returns M points evenly spaced along the loop
     const M = this.M, TAU = Math.PI * 2, K = co.reduce((a, c) => Math.max(a, Math.abs(c[0])), 1), S = Math.max(M, 4 * K + 8), base = new Float32Array(S * 2);
@@ -117,6 +118,25 @@ class LineArt extends Shim {
     if (this.N === N) return;
     this.N = N; this.cur = []; this.vel = []; this.tg = []; this.col = []; this.bri = []; this.bt = new Float32Array(this.M); this.dim = new Float32Array(N); this.w = new Float32Array(N * this.M).fill(1); this.w2 = new Float32Array(N * this.M); this.tgp = new Float32Array(this.M * 2);
     for (let j = 0; j < N; j++) { const a = new Float32Array(this.M * 2); this.target(this.key, j, N, a); this.cur.push(a); this.vel.push(new Float32Array(this.M * 2)); this.tg.push(Float32Array.from(a)); this.col.push(this.mix(this.key.pal, j / N)); const b = new Float32Array(this.M); this.target(this.key, j, N, a, b); this.bri.push(b); this.dim[j] = 0; }
+  }
+  // change how many lines there are, and points on each, without a jump: the new lines start where the old ones are, at a
+  // brightness that keeps the total light the same, and then ease to normal. The shape on screen keeps its outline: its
+  // turn from line to line is stretched or squeezed, so the whole stack still twists as far
+  density(lines, points){
+    const N0 = this.N, M0 = this.M, N = lines, M = points; if (N === (this.props.lines ?? 80) && M === M0) return;
+    this.props.lines = N; this.M = M;
+    for (const k of new Set([this.key, this.prevKey])) { k.base = this.loopOf(k.co); k.tgN = 0; if (N0 && k.law !== 'ring') k.turn *= (N0 - 1) / (N - 1); if (k.groups) k.groups = this.buildGroups(k.sts); }
+    if (!N0) return;
+    // value of a list of lines (c numbers per point) between the two nearest old lines and points
+    const at = (L, c) => Array.from({ length: N }, (_, j) => { const y = N > 1 ? j * (N0 - 1) / (N - 1) : 0, a = Math.min(N0 - 1, y | 0), A = L[a], B = L[Math.min(N0 - 1, a + 1)], v = y - a, out = new Float32Array(M * c);
+      for (let i = 0; i < M; i++) { const x = i * M0 / M, p = (x | 0) * c, q = ((x | 0) + 1) % M0 * c, u = x - (x | 0); for (let z = 0; z < c; z++) out[i * c + z] = (A[p + z] * (1 - u) + A[q + z] * u) * (1 - v) + (B[p + z] * (1 - u) + B[q + z] * u) * v; }
+      return out; });
+    const near = (L) => Array.from({ length: N }, (_, j) => L[Math.round(j * (N0 - 1) / Math.max(1, N - 1))]), flat = (F) => { const o = new Float32Array(N * M); at(Array.from({ length: N0 }, (_, j) => F.subarray(j * M0, j * M0 + M0)), 1).forEach((l, j) => o.set(l, j * M)); return o; };
+    this.cur = at(this.cur, 2); this.vel = at(this.vel, 2); this.tg = at(this.tg, 2); this.bri = at(this.bri, 1).map(l => l.map(v => v * N0 / N));
+    this.col = near(this.col).map(c => c.slice()); this.dim = Float32Array.from(near(this.dim)); if (this.lk) { this.lk = near(this.lk); this.lkt = near(this.lkt); }
+    this.w = flat(this.w); if (this.delay) this.delay = flat(this.delay);
+    this.N = N; this.bt = new Float32Array(M); this.tgp = new Float32Array(M * 2); this.al = this.scr = this.lev = null;
+    if (this.still()) this.step(0, true);
   }
   mix(pal, u){ return [0,1,2].map(z => pal[0][z] * (1 - u) + pal[1][z] * u); }
   newKey(){ this.prevKey = this.key; this.key = this.makeKey(); this.keyT = this.t; this.key.t0 = this.t; this.setState({ rule: this.key.label }); this.seedRipple(); }
@@ -331,11 +351,12 @@ class LineArt extends Shim {
         for (let i = i0; i < i1; i++) { const q = ((i + 1) % M) * 2, nx = S[q], ny = S[q + 1]; ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2); cx = nx; cy = ny; }
       };
       // a line with an even visibility is one stroke. Otherwise its points are sorted into 16 brightness levels, too close
-      // together to see a step, and all the stretches at one level go into one stroke: a handful per line, not one per stretch
+      // together to see a step, and all the stretches at one level go into one stroke: a handful per line, not one per stretch.
+      // Levels above 16 are lines made brighter for a moment by density()
       if (mxb - mn < 0.02) { ink(A * (mn + mxb) / 2); run(0, M); ctx.stroke(); continue; }
       const L = this.lev || (this.lev = new Uint8Array(M)); let seen = 0;
       for (let i = 0; i < M; i++) { const l = (Math.sqrt(V[i]) * 16 + 0.5) | 0; L[i] = l; seen |= 1 << l; }
-      for (let l = 1; l <= 16; l++) { if (!(seen & (1 << l))) continue;
+      for (let l = 1; l <= 24; l++) { if (!(seen & (1 << l))) continue;
         ink(A * l * l / 256); for (let i0 = 0; i0 < M;) { if (L[i0] !== l) { i0++; continue; } let i = i0 + 1; while (i < M && L[i] === l) i++; run(i0, i); i0 = i; } ctx.stroke(); }
     }
     ctx.globalCompositeOperation = 'source-over';

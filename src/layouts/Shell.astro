@@ -190,6 +190,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
         const card = document.getElementById('card')
         const phone = () => innerWidth < 720
+        // the art is smaller on a phone, so it has fewer lines there
+        const detail = () => phone() ? { lines: 36, points: 180 } : { lines: 80, points: 360 }
         // where the art sits: centred at home; beside the card (desktop) or above the sheet (phone) otherwise
         const place = (view) => {
           const W = innerWidth, H = innerHeight
@@ -219,7 +221,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           light: { BG: '#e2e7eb', blend: 'source-over', alpha: 1, palettes: [[[35,70,210],[225,45,160]], [[35,70,210],[245,110,40]], [[35,70,210],[0,165,120]], [[35,70,210],[235,65,70]]] },
         }
         const look = () => looks[document.documentElement.dataset.theme] || looks.dark
-        const art = window.LineArt ? new window.LineArt(Object.assign(phone() ? { lines: 36, points: 180 } : { lines: 80 }, look())) : null
+        const art = window.LineArt ? new window.LineArt(Object.assign(detail(), look())) : null
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
           art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: look().BG }, goal))
@@ -245,7 +247,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (!gliding) { gliding = true; requestAnimationFrame(glide) }
           }
           moveArt()
-          addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
+          addEventListener('resize', () => { const d = detail(); art.density(d.lines, d.points); art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
           // switching looks: the background swaps and the lines glide to the new colours (the engine eases colours toward the shape's palette)
           addEventListener('themechange', () => {
             const l = look(); Object.assign(art.props, { palettes: l.palettes, blend: l.blend, alpha: l.alpha }); art.BG = l.BG
