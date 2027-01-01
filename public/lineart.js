@@ -138,7 +138,7 @@ class LineArt extends Shim {
     if (this.cv === this.boundCv) return;
     this.boundCv = this.cv;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.cv.width = this.W * dpr; this.cv.height = this.H * dpr; this.ctx = this.cv.getContext('2d'); this.ctx.scale(dpr, dpr);
+    this.cv.width = this.W * dpr; this.cv.height = this.H * dpr; this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr);
     if (!this.mq) {
       this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
       this.onMq = () => { if (this.still()) { this.step(0, true); this.draw(); } else if (this.state.playing) this.loop(); };
@@ -152,10 +152,14 @@ class LineArt extends Shim {
   running(){ return this.state.playing && !this.still(); }
   loop(){
     cancelAnimationFrame(this.raf);
+    const P = 1000 / 60; let acc = 0, tick = 0;
     const f = (ts) => {
-      // about 60 frames a second at most: a frame less than 12 ms after the last drawn one is skipped,
-      // so a 120 Hz screen draws every other frame and a 60 Hz screen draws every frame
-      if (this.last && ts - this.last < 12) { this.raf = requestAnimationFrame(f); return; }
+      // about 60 frames a second at most: time since the last screen refresh builds up, and a frame is drawn once a
+      // 60th of a second has built up (with 4 ms slack). 120 Hz draws every other refresh, 90 Hz two of every three,
+      // 60 Hz every one. Leftover time is capped so it never builds into a burst
+      acc += tick ? ts - tick : P; tick = ts;
+      if (acc < P - 4) { this.raf = requestAnimationFrame(f); return; }
+      acc = Math.min(P, Math.max(0, acc - P));
       if (!this.last) this.last = ts; const dt = Math.min(0.04, (ts - this.last) / 1000); this.last = ts;
       if (this.running()) { this.t += dt; const ch = this.props.change ?? 9, ls = this.strokes && this.strokes[this.strokes.length - 1], pend = ls && ls.end > this.keyT; if (this.drag) {} else if (pend) { if (this.t - ls.end > 3) this.newKey(); } else if (this.t - this.keyT > ch) this.newKey(); this.step(dt); }
       this.draw();
@@ -302,7 +306,7 @@ class LineArt extends Shim {
   resize(W, H){
     this.W = W; this.H = H; const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px';
-    this.cv.width = W * dpr; this.cv.height = H * dpr; this.ctx = this.cv.getContext('2d'); this.ctx.scale(dpr, dpr);
+    this.cv.width = W * dpr; this.cv.height = H * dpr; this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr);
     this.draw();
   }
 }
