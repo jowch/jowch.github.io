@@ -71,8 +71,20 @@ For motion, record it in real time and look at the contact sheet:
 
 ```
 npx astro preview --port 4321 &
-node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site-motion/motion.webm and contact-sheet.png
+node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site-motion/motion.mp4 and contact-sheet.png
 ```
+
+## Show Jonathan the proof
+
+A pass count is not proof he can use. The script proves his rules hold. Whether the site feels right is his call, so every report to him carries evidence he can see:
+
+- `proof-sheet.png` from the check run: every view on desktop and phone, plus the drawings, in one image.
+- `motion.mp4` and `contact-sheet.png` from the motion recording, whenever the change touches the art, the card or the layout. He reviews on his iPhone, which plays mp4 but not webm.
+- For a fix, before and after at the same viewport. Build the base branch into another folder and run the script with `--dist` and a different `--out`.
+- The check table as one line: how many passed, and the name of any that failed.
+- What nothing here covers: a real phone, Safari, and taste. Ask him to try those himself when the change touches them.
+
+Copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them to your reply. In a PR body, describe what they show and give the commands that make them.
 
 ## Things that give a wrong answer that looks right
 

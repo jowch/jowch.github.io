@@ -280,6 +280,16 @@ const checks = {
   },
 }
 
+// one image Jonathan can look at on his phone: every view on desktop and phone, plus the drawings
+async function proofSheet(browser) {
+  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change'], ['phone-home', 'phone-research', 'phone-publications', 'phone-after-touch']]
+  const img = f => { const p = path.join(OUT, f + '.png'); return fs.existsSync(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : '' }
+  const html = `<body style="margin:0;padding:24px;background:#000;color:#8b959d;font:14px system-ui">` + rows.map(r => `<div style="display:flex;gap:16px;margin-bottom:16px;align-items:flex-start">${r.map(img).join('')}</div>`).join('') +
+    `<style>figure{margin:0}img{display:block;height:360px;border:1px solid #222}figcaption{padding-top:6px}</style></body>`
+  const page = await browser.newPage({ viewport: { width: 1800, height: 800 } }); await page.setContent(html)
+  await page.screenshot({ path: path.join(OUT, 'proof-sheet.png'), fullPage: true }); await page.close()
+}
+
 ;(async () => {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error(`No build in ${DIST}. Run npm run build first.`); process.exit(2) }
   const data = checkFiles()
@@ -289,8 +299,9 @@ const checks = {
     if (ONLY && !ONLY.includes(name)) continue
     try { await fn(browser, base, data) } catch (e) { ok(`${name}: ran without crashing`, false, e.message.split('\n')[0]) }
   }
+  await proofSheet(browser)
   await browser.close(); srv.close()
   const failed = results.filter(r => !r.pass)
-  console.log(`\n${results.length - failed.length} of ${results.length} checks passed. Screenshots in ${OUT}`)
+  console.log(`\n${results.length - failed.length} of ${results.length} checks passed. Screenshots in ${OUT}, all of them on one page in proof-sheet.png`)
   process.exit(failed.length ? 1 : 0)
 })()

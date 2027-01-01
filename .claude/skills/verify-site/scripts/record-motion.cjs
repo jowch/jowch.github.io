@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Records the home page in real time so you can watch the motion: one shape change, a drawn circle
-// becoming the next shape, and that drawing leaving. Writes motion.webm and a contact sheet of frames.
+// becoming the next shape, and that drawing leaving. Writes motion.mp4 (and .webm) and a contact sheet of frames.
 // Usage: node .claude/skills/verify-site/scripts/record-motion.cjs [--url http://localhost:4321] [--out /tmp/site-motion]
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
@@ -18,7 +18,9 @@ fs.mkdirSync(OUT, { recursive: true })
   await page.waitForTimeout(22000) // 3 s wait, the drawing forms, then leaves 9 s later (art time runs slower than wall time here)
   const v = page.video(); await ctx.close(); await b.close()
   const webm = path.join(OUT, 'motion.webm'); fs.renameSync(await v.path(), webm)
+  // mp4 as well: iPhones don't play webm, and Jonathan often reviews on his phone
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(OUT, 'motion.mp4')])
   // one frame every 1.5 s, 4 across
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-vf', 'fps=2/3,scale=480:-1,tile=4x6', '-frames:v', '1', path.join(OUT, 'contact-sheet.png')])
-  console.log(`Video: ${webm}\nFrames every 1.5 s: ${path.join(OUT, 'contact-sheet.png')}`)
+  console.log(`Video: ${path.join(OUT, 'motion.mp4')} (and .webm)\nFrames every 1.5 s: ${path.join(OUT, 'contact-sheet.png')}`)
 })()
