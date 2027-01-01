@@ -323,6 +323,20 @@ const checks = {
     ok('projects: a link from one project to another opens in the card, and Back returns', linked.pane === 'projects/endeavor' && back.pane === 'projects/ember', `${linked.path} then ${back.path}`)
     await page.keyboard.press('Escape'); await wait(); const closed = await at(); await page.goForward(); await wait(); const fwd = await at()
     ok('projects: closing a project returns to the home entry it was opened from', closed.home && closed.path === '/' && fwd.pane === 'projects', `history ${len0} -> ${await page.evaluate(() => history.length)}, Forward shows ${fwd.pane}`)
+    // stepping through the card's width change by hand, so the result doesn't depend on the machine's speed
+    for (const [name, sel] of [['widens', '.row[href="/projects/endeavor/"]'], ['narrows', '.up:not([hidden])']]) {
+      await wait(); const o = await page.evaluate(async (sel) => {
+        const card = document.getElementById('card'), started = new Promise(r => { card.addEventListener('transitionrun', e => e.propertyName === 'width' && r()); AbortSignal.timeout(3000).onabort = r })
+        document.querySelector(sel).click(); await started   // going back is asynchronous
+        const width = card.getAnimations().find(a => a.transitionProperty === 'width'), lines = new Set(), widths = []
+        if (!width) return { widths, layouts: 0 }
+        width.pause()
+        for (let t = 0; t <= 600; t += 25) { width.currentTime = t; widths.push(Math.round(card.getBoundingClientRect().width))
+          lines.add([...document.querySelectorAll('[data-pane]:not([hidden]) :is(h1, h2, p)')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.height].map(Math.round) }).join('|')) }
+        width.finish(); return { widths: [widths[0], widths.at(-1)], layouts: lines.size }
+      }, sel)
+      ok(`projects: no text moves or rewraps while the card ${name}`, o.layouts === 1 && o.widths[0] !== o.widths[1], `${o.widths.join(' -> ')}px, ${o.layouts} text layout(s)`)
+    }
     await page.goto(base + '/projects/endeavor-mcp/'); await page.waitForURL('**/projects/endeavor/')
     ok('projects: the old EndeavorMCP address leads to Endeavor', (await at()).pane === 'projects/endeavor')
     ok('projects: no script errors while moving around', !errors.length, errors.join('; ')); await ctx.close()
