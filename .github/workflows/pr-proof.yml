@@ -1,0 +1,73 @@
+name: PR proof
+
+# Runs the verify-site checks on every pull request and publishes the proof (check results,
+# every view on desktop and phone, and a motion video) to the pull request's Artifacts tab.
+# Pull request artifacts are a GitHub preview: https://docs.github.com/en/pull-requests/reference/pull-request-artifacts
+on:
+  pull_request:
+
+permissions:
+  contents: write       # the artifact upload grant needs it for attachments
+  pull-requests: write  # to publish the artifact
+
+concurrency:
+  group: pr-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    # a fork's token can't publish to this repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Playwright, Chromium and ffmpeg
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Run the checks
+        id: checks
+        continue-on-error: true
+        run: node .claude/skills/verify-site/scripts/check-site.cjs --out proof/checks
+      - name: Record the motion
+        run: node .claude/skills/verify-site/scripts/record-motion.cjs --out proof/motion
+      - name: Write the report
+        run: node .claude/skills/verify-site/scripts/proof-report.cjs --checks proof/checks --motion proof/motion --md proof/report.md
+      # The publisher is built from one reviewed commit, checksum-verified by the Go module proxy,
+      # so a later change to the extension can't run with this job's write permissions unreviewed.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Build gh-pr-artifact at a pinned commit
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/github/gh-pr-artifact@4d2c0cffbbb75bebfdbffcadb982317dca84adf9
+      - name: Publish to the Artifacts tab
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/bin/gh-pr-artifact" publish ${{ github.event.pull_request.number }} --repo ${{ github.repository }} \
+            --name "verify-site proof CI" --body-file proof/report.md \
+            --commit ${{ github.event.pull_request.head.sha }} \
+            --attach proof/checks/proof-sheet.png \
+            --attach proof/motion/motion.mp4 \
+            --attach proof/motion/contact-sheet.png
+      - name: Keep the files as a workflow artifact too
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-site-proof
+          path: proof/
+          retention-days: 14
+      - name: Fail if a check failed
+        if: steps.checks.outcome == 'failure'
+        run: exit 1
