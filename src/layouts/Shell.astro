@@ -362,7 +362,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .reading .out { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0 32px } .reading article > p { margin-bottom: 18px }
       .reading article > p > a { color: var(--ink); border-bottom: 1px solid var(--line) } .reading article > p > a:hover { color: var(--accent); border-color: currentColor }
       .reading figure { margin: 32px calc((var(--col) - var(--wide)) / 2) } .reading img, .reading video { display: block; width: 100%; height: auto; border-radius: 10px } .reading figcaption { font-size: var(--t-s); color: var(--mut); margin-top: 10px }
-      .reading pre { overflow-x: auto; font-size: var(--t-s); line-height: 1.6; padding: 14px 18px; border: 1px solid var(--rule); border-radius: 8px } .reading code { font-size: .88em }
+      .reading pre { overflow-x: auto; font-size: var(--t-s); line-height: 1.6; padding: 14px 18px; border: 1px solid var(--rule); border-radius: 8px } .reading code { font-size: .88em } .reading pre code { font-size: inherit }
       @keyframes arrive { from { opacity: 0 } }
       /* the widened card reaches under the line about me on narrower windows */
       @media (max-width: 1279px) { body[data-reading='true'] .tl p { visibility: hidden } }
