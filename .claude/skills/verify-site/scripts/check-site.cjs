@@ -371,7 +371,7 @@ async function proofSheet(browser) {
   await proofSheet(browser)
   await browser.close(); srv.close()
   const failed = results.filter(r => !r.pass)
-  // machine-readable results, for proof-report.cjs
+  // machine-readable results
   let commit = ''; try { commit = require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() } catch (_) {}
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ commit, dist: DIST, started: new Date(START).toISOString(), only: ONLY, finished: new Date().toISOString(), results }, null, 2))
   console.log(`\n${results.length - failed.length} of ${results.length} checks passed. Screenshots in ${OUT}, all of them on one page in proof-sheet.png`)

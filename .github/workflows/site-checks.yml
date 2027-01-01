@@ -1,0 +1,40 @@
+name: Site checks
+
+# Runs the verify-site checks on every pull request, as a pass or a fail.
+# Proof of a specific change goes to Jonathan in the project thread, not here (see .claude/skills/verify-site/SKILL.md).
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Playwright, Chromium and ffmpeg
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg # for proof-sheet.png
+      - name: Run the checks
+        run: node .claude/skills/verify-site/scripts/check-site.cjs --out site-check
+      - name: Keep the screenshots of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-check
+          path: site-check/
+          retention-days: 14
