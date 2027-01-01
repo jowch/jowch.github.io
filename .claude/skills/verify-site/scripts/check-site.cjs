@@ -287,18 +287,26 @@ const checks = {
   },
 
   async renderer(b, base) {
-    // one draw call for the whole art with WebGL 2; the 2D fallback must give the same picture (phone at 3x, dense shape)
-    const shot = async gl => {
-      const ctx = await b.newContext({ gl, ...devices['iPhone 13'], colorScheme: 'dark', reducedMotion: 'reduce' }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
-      await page.addInitScript(() => { Date.now = () => 12 * 7919; window.draws = 0
-        const P = WebGL2RenderingContext.prototype, d = P.drawArraysInstanced; P.drawArraysInstanced = function (...a) { window.draws++; window.pieces = a[3]; return d.apply(this, a) } })
-      await page.goto(base + '/'); const r = await page.evaluate(() => { const d = window.artPixels(), g = []; for (let i = 1; i < d.length; i += 4) g.push(d[i]); return { g, draws: window.draws, pieces: window.pieces } })
-      await ctx.close(); return { ...r, errors }
+    // one draw call for the whole art with WebGL 2; the 2D fallback must give the same picture, in both looks and all three
+    // colour channels, with the art turned (phone at 3x, dense shape). Reduced motion draws single frames, so both runs match exactly
+    const shot = async (gl, look, broken) => {
+      const ctx = await b.newContext({ gl, ...devices['iPhone 13'], colorScheme: look, reducedMotion: 'reduce' }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
+      await page.addInitScript(() => { Date.now = () => 12 * 7919; let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(p) { super(p); window.theArt = this } } } })
+        window.draws = 0; const P = WebGL2RenderingContext.prototype, d = P.drawArraysInstanced; P.drawArraysInstanced = function (...a) { window.draws++; window.pieces = a[3]; return d.apply(this, a) } })
+      if (broken) await page.route('**/lineart.js', async r => { const t = await (await r.fetch()).text(); await r.fulfill({ contentType: 'text/javascript', body: t.replace('o = vec4(rgb * a, a)', 'o = oops') }) })
+      await page.goto(base + '/')
+      const r = await page.evaluate(() => { theArt.ang = 0.6; theArt.step(0, true); theArt.draw()
+        // as base64, because a list of ten million numbers takes half a minute to send
+        const d = window.artPixels(); let t = ''; for (let i = 0; i < d.length; i += 30000) t += String.fromCharCode(...d.subarray(i, i + 30000)); return { d: btoa(t), draws: window.draws, pieces: window.pieces } }); await ctx.close(); return { ...r, d: Buffer.from(r.d, 'base64'), errors }
     }
-    const gl = await shot(true), flat = await shot(false); let lit = 0, diff = 0, sum = [0, 0]
-    gl.g.forEach((v, i) => { const w = flat.g[i], a = v - gl.g[0], c = w - flat.g[0]; sum[0] += a; sum[1] += c; if (a > 4 || c > 4) { lit++; diff += Math.abs(v - w) } })
-    ok('renderer: the art is drawn by the graphics chip, every line in one call', gl.draws > 0 && gl.pieces > 6000 && !gl.errors.length, `${gl.pieces} curve pieces per call ${gl.errors.join(' | ')}`)
-    ok('renderer: without WebGL, the 2D fallback draws the same picture', flat.draws === 0 && lit > 1000 && diff / lit < 12 && Math.abs(sum[0] / sum[1] - 1) < 0.03 && !flat.errors.length, `mean difference ${(diff / lit).toFixed(1)} of 255, brightness ratio ${(sum[0] / sum[1]).toFixed(3)} ${flat.errors.join(' | ')}`)
+    for (const look of ['dark', 'light']) {
+      const [gl, flat] = await Promise.all([shot(true, look), shot(false, look)]), sum = [0, 0]; let lit = 0, diff = 0
+      for (let i = 0; i < gl.d.length; i++) { if (i % 4 === 3) continue; const bg = flat.d[i % 4], a = Math.abs(gl.d[i] - bg), c = Math.abs(flat.d[i] - bg); sum[0] += a; sum[1] += c; if (a > 4 || c > 4) { lit++; diff += Math.abs(gl.d[i] - flat.d[i]) } }
+      ok(`renderer (${look}): the art is drawn by the graphics chip, every line in one call`, gl.draws > 0 && gl.pieces > 6000 && !gl.errors.length, `${gl.pieces} curve pieces per call ${gl.errors.join(' | ')}`)
+      ok(`renderer (${look}): without WebGL, the 2D fallback draws the same picture`, flat.draws === 0 && lit > 1000 && diff / lit < 10 && Math.abs(sum[0] / sum[1] - 1) < 0.03 && !flat.errors.length, `mean difference ${(diff / lit).toFixed(1)} of 255, strength ratio ${(sum[0] / sum[1]).toFixed(3)} ${flat.errors.join(' | ')}`)
+    }
+    for (const [label, r] of [['a chip that is only emulated', await shot('emulated', 'dark')], ['shaders that fail to build', await shot(true, 'dark', true)]])
+      ok(`renderer: ${label} means the 2D fallback`, r.draws === 0 && r.d.some((v, i) => i % 4 === 1 && v > 100) && !r.errors.length, `${r.draws} WebGL draws ${r.errors.join(' | ')}`)
     // the phone may take the graphics context away in the background; the art must come back
     const { ctx, page } = await open(b, base + '/', { gl: true }); await page.clock.runFor(300)
     await page.evaluate(() => { window.lose = document.getElementById('art').getContext('webgl2').getExtension('WEBGL_lose_context'); window.lose.loseContext() }); await page.waitForTimeout(200); await page.clock.runFor(300)

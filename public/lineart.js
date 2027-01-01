@@ -230,13 +230,21 @@ class LineArt extends Shim {
   setupGl(){
     // the graphics chip draws every line in one call, with a brightness of its own at every point. The 2D canvas needs a
     // stroke per line and brightness level, hundreds a frame, and dropped to 40 fps on a phone. It stays as the fallback
-    // where WebGL 2 is missing, switched off (iOS Lockdown Mode) or emulated without a graphics chip
-    const gl = this.gl = this.cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true });
+    // where WebGL 2 is missing, switched off (iOS Lockdown Mode), broken or emulated without a graphics chip
+    const open = (cv) => cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true });
+    const link = (gl) => { const pr = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, LineArt.VERT], [gl.FRAGMENT_SHADER, LineArt.FRAG]]) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(pr, sh); }
+      gl.linkProgram(pr); return pr; };
+    // try it on a spare canvas first, because a canvas that has had a WebGL context can't go back to 2D. Some browsers
+    // emulate the chip without saying so, and that is slower than the 2D canvas, so known emulators are refused by name
+    const trial = open(document.createElement('canvas')); let good = false;
+    if (trial) { const info = trial.getExtension('WEBGL_debug_renderer_info'), name = trial.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : trial.RENDERER);
+      good = !/swiftshader|llvmpipe|softpipe|basic render|software/i.test(name) && trial.getProgramParameter(link(trial), trial.LINK_STATUS);
+      trial.getExtension('WEBGL_lose_context')?.loseContext(); }
+    const gl = this.gl = good ? open(this.cv) : null;
     if (!gl) return;
     const build = () => {
-      const pr = gl.createProgram();
-      for (const [type, src] of [[gl.VERTEX_SHADER, LineArt.VERT], [gl.FRAGMENT_SHADER, LineArt.FRAG]]) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(pr, sh); }
-      gl.linkProgram(pr); gl.useProgram(pr); this.un = {}; for (const u of ['turn', 'mid', 'size', 'half_', 'col']) this.un[u] = gl.getUniformLocation(pr, u);
+      const pr = link(gl); gl.useProgram(pr); this.un = {}; for (const u of ['turn', 'mid', 'size', 'half_', 'col']) this.un[u] = gl.getUniformLocation(pr, u);
       // one curve piece per point, drawn from that point and its two neighbours: three views of the same buffer, one point apart
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 16, 16 * i); gl.vertexAttribDivisor(i, 1); }
