@@ -1,0 +1,42 @@
+name: Site checks
+
+# Runs the verify-site checks on every pull request, as a pass or a fail.
+# Proof of a specific change goes to Jonathan in the project thread, not here (see .claude/skills/verify-site/SKILL.md).
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Playwright's own Chromium, because the checks are tuned to it: the runner's Chrome also fetches
+      # /favicon.ico on the redirect pages and fails "no script errors". No --with-deps and no ffmpeg:
+      # the runner already has the libraries Chromium needs, and the checks don't use ffmpeg.
+      - name: Install Playwright and its Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install chromium-headless-shell
+      - name: Run the checks
+        run: node .claude/skills/verify-site/scripts/check-site.cjs --out site-check
+      - name: Keep the screenshots of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-check
+          path: site-check/
+          retention-days: 14
