@@ -85,6 +85,8 @@ async function steps(page, n) {
   if (process.env.DEBUG_STEPS) console.log(d.map(x => x.toFixed(1)).join(' '))
   return { spike, at, worst: d[at] }
 }
+// horizontal centre of the lit pixels, as a share of the window width
+const centroidX = a => { let w = 0, x = 0; a.L.forEach((v, i) => { if (v > 24) { w += v; x += v * (i % 160) } }); return w ? x / w / 160 : NaN }
 const diff = (a, b) => a.L.reduce((s, v, i) => s + Math.abs(v - b.L[i]), 0) / a.L.length
 async function open(browser, url, opt = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, ...opt })
@@ -148,15 +150,35 @@ const checks = {
 
   async frame(b, base) {
     // his rule: name, menu and links never move between views
+    const xs = []
     for (const [label, opt] of [['desktop', {}], ['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }]]) {
       const got = {}
       for (const v of ['', 'research/', 'publications/']) {
         const { ctx, page } = await open(b, base + '/' + v, opt); await page.waitForTimeout(700)
         got[v.replace('/', '') || 'home'] = await boxes(page)
+        if (v) { // card text scrolls below the ×, never under it (PR 6)
+          const o = await page.evaluate(() => { const x = document.getElementById('close').getBoundingClientRect(), c = document.querySelector('.card-scroll').getBoundingClientRect(); return { x: Math.round(x.bottom), text: Math.round(c.top) } })
+          if (o.text < o.x) xs.push(`${label} ${v}: text area starts at ${o.text}px, × ends at ${o.x}px`)
+        }
         await page.screenshot({ path: path.join(OUT, `${label}-${(v || 'home').replace('/', '')}.png`) }); await ctx.close()
       }
       const moved = ['name', 'menu', 'links', 'clock'].filter(k => JSON.stringify(got.home[k]) !== JSON.stringify(got.research[k]) || JSON.stringify(got.home[k]) !== JSON.stringify(got.publications[k]))
       ok(`frame (${label}): name, menu, links and clock stay put across views`, !moved.length, moved.length ? moved.map(k => `${k}: ${JSON.stringify([got.home[k], got.research[k], got.publications[k]])}`).join('; ') : '')
+    }
+    ok('frame: card text starts below the × on desktop and phone', !xs.length, xs.join('; '))
+  },
+
+  async placement(b, base) {
+    // opening a card moves the art into the free space beside it, with or without reduced motion; closing brings it back
+    for (const rm of ['no-preference', 'reduce']) {
+      const { ctx, page } = await open(b, base + '/', { reducedMotion: rm })
+      await page.clock.runFor(500); const home = centroidX(await sample(page))
+      await page.click('.menu a[data-go=research]'); await page.clock.runFor(3000); await page.waitForTimeout(700)
+      const card = await page.$eval('#card', e => e.getBoundingClientRect().left / innerWidth), open_ = centroidX(await sample(page))
+      await page.keyboard.press('Escape'); await page.clock.runFor(3000); await page.waitForTimeout(700); const back = centroidX(await sample(page))
+      const name = rm === 'reduce' ? 'reduced motion' : 'motion'
+      ok(`placement (${name}): the art moves beside the open card and returns to centre when it closes`, Math.abs(home - 0.5) < 0.08 && open_ < card - 0.1 && Math.abs(back - 0.5) < 0.08, `art centre at ${home.toFixed(2)} → ${open_.toFixed(2)} (card starts at ${card.toFixed(2)}) → ${back.toFixed(2)} of the width`)
+      await ctx.close()
     }
   },
 

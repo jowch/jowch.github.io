@@ -28,7 +28,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   #
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `navigation`, `frame`, `alive`, `timing`,
-`drawing`, `touch`, `reducedMotion`, `projects`. The file and link checks always run.
+`placement`, `drawing`, `touch`, `reducedMotion`, `projects`. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
@@ -43,6 +43,8 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Content | Publications lists every entry in `pubs.yml` that has a title and authors, newest first, with Jonathan's name highlighted in each author list. Research shows every area in `src/data/research.yml`, and every DOI it cites is in `pubs.yml`. | `pubs.yml` itself. To check an entry's metadata, open `https://doi.org/<doi>`. |
 | Navigation | A menu item opens the card at its own URL with the right title, and marks itself with `aria-current="page"`. Clicking the open item again, ×, or Esc closes it and returns to `/`. Closing a card opened from home steps back to that home history entry, so Back never reopens a closed card (Forward does). Switching from one card to the other replaces the history entry. After loading `/research/` directly and closing, Back reopens it. No script errors. | His choice of the "Corners" layout (2027-01-01). |
 | Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research and Publications, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
+| Card text and × | On Research and Publications, desktop and phone, the card's scrolling text area starts below the ×, so text never scrolls under it. | His report on 2027-01-01 that text scrolled under the close button. |
+| Art placement | Opening a card moves the art into the free space beside it, and closing brings it back to the centre. This holds with reduced motion too, where the art jumps instead of gliding. | His rule: keep the creature roomy, never cramped by the card. |
 | Art is alive | The canvas shows lines on dark (1% to 50% of pixels lit) and changes from second to second. | None. Look at the screenshots. |
 | Shape timing | The first shape holds for 9 s, then a new one starts. No 50 ms step is more than 2× the steps around it. | His rule: transitions are seamless, with no skips or snaps. |
 | Drawing | A drag on the art becomes the next shape 3 s after the last stroke ends. Each new stroke restarts the 3 s wait, and all strokes drawn before the change are used together (the test draws a smiley: two eyes and a mouth). Leaving a drawing 9 s later fades smoothly, with no pop in brightness. A drag that starts on the card or a link does not draw. | His rules of 02:32, 03:00 and 03:21 UTC on 2027-01-01. A drawn circle should come back as a ring, and the smiley as two eyes and a mouth. |
@@ -76,7 +78,6 @@ node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site
 
 - The art's time is not wall time. Each frame adds at most 40 ms, so a slow headless browser runs the art slower than the clock, and a real-time recording shows the 9 s change late. Check timing with the faked clock (`page.clock`), as the script does, not with `waitForTimeout`.
 - The seed comes from `Date.now()`, so shapes differ from run to run. Never compare screenshots pixel by pixel.
-- The × sits at the top right of the card. Check in the Research and Publications screenshots that card text never sits under it. He reported text scrolling under it on 2027-01-01, and a fix giving it its own strip was in progress.
 - The art pauses when the tab is hidden (`visibilitychange`) and freezes under reduced motion. A frozen canvas in a background tab is not a bug.
 - The card's slide-in is a CSS transition on the real clock. Wait about 700 ms before measuring it.
 - `public/lineart.js` is copied into `dist/` unchanged. After editing it, rebuild before running the checks, or you test the old file.
@@ -93,7 +94,7 @@ sed -i 's/this.props.change ?? 9/this.props.change ?? 5/' /tmp/broken/lineart.js
 node .claude/skills/verify-site/scripts/check-site.cjs --dist /tmp/broken --only timing
 ```
 
-Breakages that each check caught when this skill was written: closing the card by pushing a new home entry instead of stepping back, the shape interval at 5 s, the drawing wait at 1 s,
+Breakages that each check caught when this skill was written: the art left under the card with reduced motion, the card's text area starting under the ×, closing the card by pushing a new home entry instead of stepping back, the shape interval at 5 s, the drawing wait at 1 s,
 positions snapping 1 s into a change, brightness switching instantly, the menu moved on Research,
 Jonathan's highlight removed from one paper, reduced motion ignored, and drags on the card counted as drawing.
 
