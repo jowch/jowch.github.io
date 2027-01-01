@@ -95,33 +95,26 @@ A reviewer repeats this judgement independently, on their own run, and says in t
 
 ## Report with the evidence
 
-A pass count alone is not proof. Every report carries:
+The proof is for Jonathan to see, and he sees it in the project thread. Attach it to your message there (copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` first). Don't publish it to the PR: he decided on 2027-01-01 that PR artifacts weren't helpful. Prove **your own change**, not the whole site:
 
-- The check result in one line: how many passed, and the name of any that failed.
-- Your verdict on the look, rule by rule, for the views the change touches.
-- `proof-sheet.png` from a full run. It shows only screenshots written by that run. Views from groups that didn't run show as "not run this time".
-- `motion.mp4` and `contact-sheet.png`, whenever the change touches the art, the card or the layout. Use the mp4, because Jonathan reads on his iPhone, which doesn't play webm.
-- For a fix, before and after at the same viewport. Build the base branch into another folder and run the script with `--dist` and a different `--out`.
-- What nothing here covers: a real phone and Safari. Say so plainly.
-
-### On a pull request: the Artifacts tab
-
-Proof for a PR goes in its **Artifacts** tab (GitHub's pull request artifacts, in preview), not in comments.
-
-- **CI publishes the full proof by itself.** `.github/workflows/pr-proof.yml` runs the checks and the motion recording on every PR from this repository. It publishes "verify-site proof CI" as Markdown with the proof sheet, the video and the contact sheet attached, tied to the PR's head commit. Don't repeat that work by hand.
-- **You publish your look verdict.** Write it as Markdown, then run:
+- **Before and after** of exactly what changed, at the same viewport, as screenshots. Build the base branch into another folder, then capture the same view from each build:
 
   ```
-  node .claude/skills/verify-site/scripts/proof-report.cjs --verdict verdict.md --html /tmp/proof/report.html --publish <PR>
+  git worktree add /tmp/base origin/main && (cd /tmp/base && npm ci && npm run build)
+  S=.claude/skills/verify-site/scripts/capture.cjs
+  node $S --dist /tmp/base/dist --path /research/ --size phone --out /tmp/proof/before.png
+  node $S --dist dist           --path /research/ --size phone --out /tmp/proof/after.png
   ```
 
-  This publishes "verify-site proof" as one static HTML page: your verdict, the check table, and the proof sheet and contact sheet inlined as JPEGs. It uses only `gh api`, so it works in agent sessions, where file uploads are refused: even with `uploads.github.com` allowed, the agent proxy accepts only JSON bodies to GitHub and answers an image upload with HTTP 415. It can't carry the video, because the agent proxy refuses request bodies over about 1 MB. The proxy also refuses any `<script>`, since artifacts must be static. Publishing under the same name replaces your earlier version. Names may hold only letters, digits, spaces, periods, hyphens and underscores, so no parentheses.
-- **The reviewer** repeats the look judgement on their own run, and puts it in the review or publishes it with `--name "look verdict review"`.
-- From an agent session you can't open CI's attachments, or the workflow's uploaded files: the proxy blocks `github.com/user-attachments` and the storage host. So judge the look on your own run of the same commit, and say that you did.
-- **The PR body stays the record.** Keep each claim and the output that settles it in the PR body, and link the artifact beside the claim. An artifact can drop out of view or be deleted; the body can't.
-- The tab lists only artifacts tied to the PR's current head commit, or to no commit (tested on PR 7: an artifact tied to an older commit was hidden until re-tied). Rerun the checks only when a push changed code your evidence ran. After any other push, republish the same report so it stays listed; the report still names the commit it checked. `proof-report.cjs --publish` ties the artifact to the head and warns when the checked commit differs. CI reruns on every push by itself.
+  `--crop X,Y,W,H` keeps only the part that changed. `--wait MS` runs the page clock first, and the clock is faked, so both builds are caught at the same moment of the art.
+- **A short video when motion matters:** the art, a transition, the card opening. Record only the changed moment: `--video 5 --wait 7500` records 5 s starting 7.5 s after load (the first shape change is at 9 s). It writes a sharp mp4 at 30 fps and 2x pixel density, built from screenshots on the faked clock, which plays on his iPhone. Full screen costs about 30 s and 4 MB per second of clip, so crop to the art when you can. For a long look at the art, `record-motion.cjs` records about 35 s plus a contact sheet.
+- **A frame strip** (`--frames 8 --every 500`) when you want to look at motion frame by frame yourself. The clock is faked, so the times are exact.
+- **If nothing visible changed,** say so in one line and say how you know (for example, the checks pass and the before and after images match).
+- **Your look verdict,** rule by rule, for the views the change touches (see "Judge the look yourself").
+- **The check result** in one line: how many passed, and the name of any that failed. A pass count alone is not proof.
+- **What nothing here covers:** a real phone and Safari. Say so plainly.
 
-Outside a PR, copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them to your reply. Jonathan may look, but the verdict is yours and the reviewer's.
+On a pull request, the PR body says in words what you checked, on which commit, and the result. CI (`.github/workflows/site-checks.yml`) runs the checks on every PR as a pass or a fail, and keeps the screenshots of a failed run as a workflow artifact. The reviewer judges the look from their own run, not from your images.
 
 ## Things that give a wrong answer that looks right
 
