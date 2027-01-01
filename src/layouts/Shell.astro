@@ -13,7 +13,12 @@ interface Props { view: 'home' | 'research' | 'publications'; title?: string }
 const { view, title } = Astro.props
 const SITE = 'Jonathan Chen'
 const fullTitle = title ? `${title} · ${SITE}` : SITE
-const description = 'Jonathan Chen: PhD student at UCLA studying innate immunity and early bacterial surface sensing, and building tools for reproducible, interactive science.'
+const descriptions = {
+  home: 'Jonathan Chen: PhD student at UCLA studying innate immunity and early bacterial surface sensing, and building tools for reproducible, interactive science.',
+  research: 'Research by Jonathan Chen at UCLA: antimicrobial peptides and innate immunity, and how bacteria sense a surface before forming a biofilm.',
+  publications: 'Publications by Jonathan Chen: papers on antimicrobial peptides, innate immunity and bacterial surface sensing.',
+}
+const description = descriptions[view]
 
 const pubs = await loadPubs()
 const byDoi = new Map(pubs.filter(p => p.doi).map(p => [p.doi, p]))
@@ -65,7 +70,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
 
       <div class="card" id="card" role="dialog" aria-label="Page" aria-hidden={view === 'home' ? 'true' : 'false'}>
         <a href="/" class="x" id="close" aria-label="Close">×</a>
-        <div class="card-scroll">
+        <div class="card-scroll" tabindex="-1">
           <section data-pane="research" hidden={view !== 'research'}>
             <h1>Research</h1>
             <p class="intro">I work in Gerard Wong's lab at UCLA, on two questions about what happens at a boundary.</p>
@@ -96,7 +101,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       </div>
 
       <header class="corner tl">
-        <a href="/" class="name" data-go="home">Jonathan Chen</a>
+        {view === 'home' ? <h1 class="name-h"><a href="/" class="name" data-go="home">Jonathan Chen</a></h1> : <a href="/" class="name" data-go="home">Jonathan Chen</a>}
         <p>PhD student at UCLA. Innate immunity, bacteria on surfaces, and tools for reproducible science.</p>
       </header>
       <nav class="corner tr menu" aria-label="Main">
@@ -120,40 +125,57 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           const free = W - Math.min(560, W * 0.46) - 48
           return { CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * 0.32 }
         }
-        let view = body.dataset.view, goal = place(view)
+        let view = body.dataset.view, goal = place(view), moveArt = () => {}
+        let pushedFromHome = false
         const art = window.LineArt ? new window.LineArt({ lines: phone() ? 60 : 80 }) : null
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
           art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: '#0b0c0d' }, goal))
           if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
-          let last = 0
+          let last = 0, gliding = false
           const glide = (ts) => {
             const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts
-            const k = 1 - Math.exp(-dt * 2.6)
-            for (const key of ['CX', 'CY', 'R']) art[key] += (goal[key] - art[key]) * k
-            requestAnimationFrame(glide)
+            const k = 1 - Math.exp(-dt * 2.6); let far = false
+            for (const key of ['CX', 'CY', 'R']) { art[key] += (goal[key] - art[key]) * k; if (Math.abs(goal[key] - art[key]) > 0.5) far = true }
+            if (!art.running()) art.draw()
+            if (far) requestAnimationFrame(glide); else { Object.assign(art, goal); art.draw(); gliding = false; last = 0 }
           }
-          requestAnimationFrame(glide)
-          addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view) })
+          // moves the art to its place for the current view: glides, or jumps when reduced motion is on
+          moveArt = () => {
+            if (art.still()) { Object.assign(art, goal); art.draw(); return }
+            if (!gliding) { gliding = true; requestAnimationFrame(glide) }
+          }
+          moveArt()
+          addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
         }
         const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen' }
         const paths = { home: '/', research: '/research/', publications: '/publications/' }
-        const show = (v, push) => {
-          view = v; body.dataset.view = v; goal = place(v)
+        const show = (v, push, focus = push) => {
+          view = v; body.dataset.view = v; goal = place(v); moveArt()
           card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
           document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== v })
-          document.querySelectorAll('.menu a').forEach(a => a.toggleAttribute('aria-current', a.dataset.go === v))
+          document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
           if (v !== 'home') card.querySelector('.card-scroll').scrollTop = 0
           document.title = titles[v]
           if (push) history.pushState({ v }, '', paths[v])
+          if (v !== 'home' && focus) card.querySelector('.card-scroll').focus({ preventScroll: true })
+        }
+        // closing returns to the home entry the card was opened from, so Back doesn't reopen it
+        const close = () => {
+          if (view === 'home') return
+          if (pushedFromHome && history.state && history.state.v === view) history.back()
+          else show('home', true)
         }
         document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', (e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey) return
-          e.preventDefault(); const v = a.dataset.go; show(v === view ? 'home' : v, true)
+          e.preventDefault(); const v = a.dataset.go
+          if (v === 'home' || v === view) return close()
+          // home to a card adds a history entry; card to card replaces it, so closing always lands on home
+          if (view === 'home') { pushedFromHome = true; show(v, true) } else { show(v, false, true); history.replaceState({ v }, '', paths[v]) }
         }))
-        document.getElementById('close').addEventListener('click', (e) => { e.preventDefault(); show('home', true) })
-        addEventListener('keydown', (e) => { if (e.key === 'Escape' && view !== 'home') show('home', true) })
-        addEventListener('popstate', (e) => show((e.state && e.state.v) || ({ '/research/': 'research', '/publications/': 'publications' })[location.pathname.replace(/\/?$/, '/')] || 'home', false))
+        document.getElementById('close').addEventListener('click', (e) => { e.preventDefault(); close() })
+        addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+        addEventListener('popstate', (e) => { if (!(e.state && e.state.v !== 'home')) pushedFromHome = false; show((e.state && e.state.v) || ({ '/research/': 'research', '/publications/': 'publications' })[location.pathname.replace(/\/?$/, '/')] || 'home', false) })
         history.replaceState({ v: view }, '')
         const clock = document.getElementById('clock')
         const tick = () => { clock.textContent = 'Los Angeles, ' + new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit' }) }
@@ -172,7 +194,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       #art { position: absolute; left: 0; top: 0; touch-action: none; cursor: crosshair }
       .corner { position: absolute; font-size: 13.5px; color: var(--mut); z-index: 2 }
       .tl { left: var(--m); top: var(--m); width: 330px } .tl p { margin: 6px 0 0; line-height: 1.5 }
-      .tl .name { font-size: 15px; color: var(--ink) }
+      .tl .name { font-size: 15px; color: var(--ink) } .name-h { margin: 0; font: inherit }
       .tr { right: var(--m); top: var(--m); display: flex; gap: 28px }
       .menu a { font-size: 14.5px; color: var(--ink-2) } .menu a[aria-current] { color: var(--accent) }
       .bl { left: var(--m); bottom: var(--m); display: flex; gap: 20px } .bl a { color: var(--mut) }

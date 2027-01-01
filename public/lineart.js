@@ -380,7 +380,11 @@ class LineArt extends Shim {
     host.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' && !this.drag) return; if (skip(e) && !this.drag) { h.leave(); return; } h.move(ev(e)); });
     host.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') h.leave(); });
     host.addEventListener('pointerdown', (e) => { if (skip(e)) return; if (e.pointerType !== 'mouse') { try { host.setPointerCapture(e.pointerId); } catch (_) {} } h.down(ev(e)); });
-    const end = (e) => { h.up(); if (e.pointerType !== 'mouse') { this.mx = this.my = -9999; } };
+    const end = (e) => {
+      const had = !!this.drag; h.up(); if (e.pointerType !== 'mouse') { this.mx = this.my = -9999; }
+      // with reduced motion nothing animates, so the drawing replaces the shape in one step, 3 s after the last stroke
+      if (had && this.still()) { clearTimeout(this.stillT); this.stillT = setTimeout(() => { this.newKey(); this.step(0, true); this.draw(); }, 3000); }
+    };
     window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
     this.state.playing = true; this.setCanvas(cv);
     document.addEventListener('visibilitychange', () => { const v = !document.hidden; if (v !== this.state.playing) this.setState({ playing: v }, () => { if (this.running()) this.loop(); }); });
