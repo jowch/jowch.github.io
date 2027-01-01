@@ -3,6 +3,8 @@
 // and Research and Publications open in a glass card. Every view is rendered on every page,
 // so switching views is instant and each still has its own address.
 import '@fontsource-variable/geist'
+// the main text font starts downloading with the page instead of after the CSS is read
+import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'yaml'
 import { marked } from 'marked'
@@ -64,6 +66,16 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#0b0c0d" />
+    <script is:inline>
+      // light or dark follows the device setting, also when it changes while the page is open; ?theme=light or ?theme=dark overrides it
+      (() => {
+        const q = new URLSearchParams(location.search).get('theme'), mq = matchMedia('(prefers-color-scheme: light)')
+        const set = () => { const t = q === 'light' || q === 'dark' ? q : mq.matches ? 'light' : 'dark'; if (t === document.documentElement.dataset.theme) return
+          document.documentElement.dataset.theme = t; document.querySelector('meta[name="theme-color"]').content = t === 'light' ? '#e2e7eb' : '#0b0c0d'
+          dispatchEvent(new Event('themechange')) }
+        set(); mq.addEventListener && mq.addEventListener('change', set)
+      })()
+    </script>
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
@@ -71,11 +83,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script is:inline>
-      // experiment: ?theme=frost|haze|film|glaze|prism|enamel (or ?theme=dark) picks a look and remembers it for this tab
-      (() => { try { const q = new URLSearchParams(location.search).get('theme'); if (q) sessionStorage.theme = q; const t = sessionStorage.theme; if (t && t !== 'dark') document.documentElement.dataset.theme = t } catch (e) {} })()
-    </script>
-    <script is:inline src="/lineart.js"></script>
+    <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/lineart.js" as="script" />
   </head>
   <body data-view={view}>
     <div class="stage" id="stage">
@@ -130,6 +139,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       <p id="rule" hidden></p>
     </div>
 
+    <!-- loaded after the page's text so it never holds up the first paint -->
+    <script is:inline src="/lineart.js"></script>
     <script is:inline>
       (() => {
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
@@ -138,29 +149,44 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         // where the art sits: centred at home; beside the card (desktop) or above the sheet (phone) otherwise
         const place = (view) => {
           const W = innerWidth, H = innerHeight
-          if (view === 'home') return { CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }
+          if (view === 'home') return fit({ CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }, H)
           if (phone()) return { CX: W * 0.74, CY: 108, R: 66 }
           const free = W - Math.min(560, W * 0.46) - 48
-          return { CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * 0.32 }
+          return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * 0.32 }, H)
+        }
+        // the art must keep clear of the corner text (its lines reach a little past R, hence the 8%). Where it already does, it stays exactly where it was; otherwise it
+        // moves up or down as little as it can, and shrinks only if moving isn't enough (short windows, or a phone keyboard
+        // shrinking the window: the corners move up with it, and the art fits between them)
+        function fit(g, H) {
+          const gap = 16, rects = ['.tl', '.tr', '.bl', '.br'].map(sel => document.querySelector(sel).getBoundingClientRect()).filter(r => r.width)
+            .map(r => ({ l: r.left, r: r.right, t: r.top, b: r.bottom }))
+          const clear = (cx, cy, R) => rects.every(q => Math.hypot(Math.max(q.l - cx, 0, cx - q.r), Math.max(q.t - cy, 0, cy - q.b)) >= R * 1.08 + gap)
+          for (let k = 0; k <= 12; k++) {
+            const R = g.R * (1 - k * 0.05)
+            for (let d = 0; d <= H / 2; d += 2) for (const cy of [g.CY + d, g.CY - d]) if (cy - R >= 0 && cy + R <= H && clear(g.CX, cy, R)) return { CX: g.CX, CY: cy, R }
+          }
+          return g
         }
         let view = body.dataset.view, goal = place(view), moveArt = () => {}
         let pushedFromHome = false
-        // each light look draws the same lines with its own colours and blend; dark is unchanged
+        // the art's colours for each look. Light: cobalt lines that turn magenta, orange, green or rose across the shape, painted over each other so crossings stay clean
         const looks = {
-          frost: { BG: '#e2e7eb', blend: 'multiply', alpha: 1.05, palettes: [[[34,62,150],[22,112,150]], [[58,48,130],[34,92,160]], [[18,70,110],[90,70,150]], [[30,90,140],[20,50,100]]] },
-          haze: { BG: '#b9c1cb', blend: 'lighter', alpha: 0.4, palettes: [[[255,255,255],[214,232,246]], [[250,252,255],[226,220,246]], [[236,246,255],[255,255,255]]] },
-          film: { BG: '#ebecef', blend: 'multiply', alpha: 1, palettes: [[[0,190,225],[245,50,160]], [[255,150,20],[110,60,240]], [[245,60,120],[0,200,190]], [[120,220,40],[60,90,250]]] },
-          // Frost's porcelain and blue with Film's colour, three ways
-          glaze: { BG: '#e2e7eb', blend: 'multiply', alpha: 1.05, palettes: [[[30,60,200],[230,40,150]], [[30,60,200],[255,110,40]], [[30,60,200],[0,170,190]], [[60,40,210],[230,50,110]]] },
-          prism: { BG: '#e2e7eb', blend: 'source-over', alpha: 1.1, palettes: [[[35,70,210],[225,45,160]], [[0,150,210],[120,60,230]], [[35,70,210],[245,110,40]], [[0,165,170],[70,60,220]]] },
-          enamel: { BG: '#e2e7eb', blend: 'darken', alpha: 1.6, palettes: [[[20,70,220],[235,30,130]], [[0,140,220],[250,100,20]], [[90,40,230],[0,170,160]], [[20,70,220],[200,40,220]]] },
+          dark: { BG: '#0b0c0d', palettes: undefined, blend: undefined, alpha: undefined },
+          light: { BG: '#e2e7eb', blend: 'source-over', alpha: 1, palettes: [[[35,70,210],[225,45,160]], [[35,70,210],[245,110,40]], [[35,70,210],[0,165,120]], [[35,70,210],[235,65,70]]] },
         }
-        const look = looks[document.documentElement.dataset.theme] || { BG: '#0b0c0d' }
-        const art = window.LineArt ? new window.LineArt(Object.assign({ lines: phone() ? 60 : 80 }, look)) : null
+        const look = () => looks[document.documentElement.dataset.theme] || looks.dark
+        const art = window.LineArt ? new window.LineArt(Object.assign(phone() ? { lines: 36, points: 180 } : { lines: 80 }, look())) : null
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
-          art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: look.BG }, goal))
+          art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: look().BG }, goal))
           if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
+          // add ?fps to the address to see the frame rate and the art's script time per frame, e.g. on a phone
+          if (/[?&]fps\b/.test(location.search)) {
+            const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:8px;top:50%;z-index:9;font:12px/1.4 system-ui;color:#f3c98b;background:rgba(0,0,0,.6);padding:4px 8px;border-radius:6px;pointer-events:none'
+            document.body.appendChild(box); let n = 0, ms = 0, t0 = performance.now()
+            for (const k of ['step', 'draw']) { const o = art[k].bind(art); art[k] = (...a) => { const s = performance.now(), r = o(...a); ms += performance.now() - s; if (k === 'draw') n++; return r } }
+            setInterval(() => { const t = performance.now(); box.textContent = Math.round(n * 1000 / (t - t0)) + ' fps · script ' + (n ? (ms / n).toFixed(1) : '0') + ' ms/frame'; n = 0; ms = 0; t0 = t }, 1000)
+          }
           let last = 0, gliding = false
           const glide = (ts) => {
             const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts
@@ -176,6 +202,12 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           }
           moveArt()
           addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
+          // switching looks: the background swaps and the lines glide to the new colours (the engine eases colours toward the shape's palette)
+          addEventListener('themechange', () => {
+            const l = look(); Object.assign(art.props, { palettes: l.palettes, blend: l.blend, alpha: l.alpha }); art.BG = l.BG
+            if (art.key) art.key.pal = art.pick(l.palettes || window.LineArt.PALETTES)
+            if (art.still()) { art.step(0, true); art.draw() } else if (!art.running()) art.draw()
+          })
         }
         const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen', notfound: 'Not found · Jonathan Chen' }
         const paths = { home: '/', research: '/research/', publications: '/publications/' }
@@ -221,20 +253,10 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         --card: rgba(11, 12, 13, .72); --card-edge: rgba(255, 255, 255, .07); --card-shadow: none;
         /* one type scale: caption, small, body, heading, title. Weights: text 350, name/menu/titles 300, headings 300, page title 200 */
         --t-xs: 12px; --t-s: 13.5px; --t-m: 15px; --t-l: 20px; --t-xl: 32px }
-      /* light theme experiments, picked with ?theme=frost|haze|film|glaze|prism|enamel (kept for the session) */
-      :root[data-theme='frost'], :root[data-theme='glaze'], :root[data-theme='prism'], :root[data-theme='enamel'] { color-scheme: light; --bg: #e2e7eb; --ink: #0f1a24; --ink-2: #26343f; --mut: #4f5d69; --dim: #8893a0; --accent: #2346c8;
+      /* light look (porcelain, cobalt accents), shown when the device is set to light; the colours of the art are in the script */
+      :root[data-theme='light'] { color-scheme: light; --bg: #e2e7eb; --ink: #0f1a24; --ink-2: #26343f; --mut: #4f5d69; --dim: #8893a0; --accent: #2346c8;
         --text: #1f2c37; --intro: #3a4855; --au: #52606c; --ve: #52606c; --rule: rgba(15, 26, 36, .09); --line: rgba(15, 26, 36, .28); --scroll: rgba(15, 26, 36, .18);
         --card: rgba(240, 244, 247, .6); --card-edge: rgba(255, 255, 255, .75); --card-shadow: 0 24px 60px -30px rgba(30, 50, 70, .35) }
-      :root[data-theme='haze'] { color-scheme: light; --bg: #b9c1cb; --ink: #0b1118; --ink-2: #1c2631; --mut: #2f3b47; --dim: #5a6774; --accent: #f6f9fc;
-        --text: #141c25; --intro: #26313c; --au: #35414d; --ve: #35414d; --rule: rgba(11, 17, 24, .1); --line: rgba(11, 17, 24, .3); --scroll: rgba(11, 17, 24, .2);
-        --card: rgba(214, 220, 227, .55); --card-edge: rgba(255, 255, 255, .5); --card-shadow: 0 24px 60px -30px rgba(20, 30, 45, .45) }
-      :root[data-theme='haze'] a:hover, :root[data-theme='haze'] a:focus-visible { color: #fff; text-shadow: 0 0 12px rgba(255, 255, 255, .6) }
-      :root[data-theme='haze'] .menu a[aria-current] { color: var(--ink); box-shadow: 0 1px 0 #fff; text-shadow: 0 0 14px rgba(255, 255, 255, .9) }
-      :root[data-theme='haze'] :focus-visible { outline-color: #fff }
-      :root[data-theme='haze'] .card a:hover, :root[data-theme='haze'] .card a:focus-visible { color: #0b1118; text-shadow: none; border-color: currentColor }
-      :root[data-theme='film'] { color-scheme: light; --bg: #ebecef; --ink: #121317; --ink-2: #2a2c33; --mut: #545763; --dim: #9a9ca6; --accent: #7a1fd6;
-        --text: #1d1f25; --intro: #3a3d46; --au: #555864; --ve: #555864; --rule: rgba(18, 19, 23, .08); --line: rgba(18, 19, 23, .25); --scroll: rgba(18, 19, 23, .16);
-        --card: rgba(246, 246, 248, .62); --card-edge: rgba(255, 255, 255, .8); --card-shadow: 0 24px 60px -30px rgba(40, 30, 70, .3) }
       html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden }
       body { color: var(--text); font-family: 'Geist Variable', system-ui, sans-serif; font-size: var(--t-m); font-weight: 350; line-height: 1.6; -webkit-font-smoothing: antialiased }
       a { color: inherit; text-decoration: none }

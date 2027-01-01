@@ -1,0 +1,339 @@
+#!/usr/bin/env node
+// Checks the built site in dist/ against the behaviours Jonathan asked for.
+// Usage: node .claude/skills/verify-site/scripts/check-site.cjs [--dist dist] [--out /tmp/site-check] [--only name,name]
+// Build first (npm run build). Exits 1 if any check fails. Screenshots go to --out.
+// The page clock is faked, so timings are exact: 1 s here is 1 s of the art's own time.
+const fs = require('fs'), path = require('path'), http = require('http')
+const { chromium, devices } = require('playwright')
+const YAML = require(require.resolve('yaml', { paths: [process.cwd()] }))
+
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d }
+const DIST = path.resolve(arg('dist', 'dist')), OUT = path.resolve(arg('out', '/tmp/site-check'))
+const ONLY = arg('only', '') ? arg('only').split(',') : null
+fs.mkdirSync(OUT, { recursive: true })
+const START = Date.now() - 1000 // the proof sheet shows only screenshots written by this run
+const BG = [11, 12, 13] // #0b0c0d
+const results = []
+const ok = (name, pass, detail = '') => { results.push({ name, pass, detail }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ·  ' + detail : ''}`) }
+
+// ---------- static server for dist/, the way GitHub Pages serves it ----------
+function serve() {
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }
+  const srv = http.createServer((req, res) => {
+    let p = decodeURIComponent(req.url.split(/[?#]/)[0]), f = path.join(DIST, p)
+    if (fs.existsSync(f) && fs.statSync(f).isDirectory()) {
+      if (!p.endsWith('/')) { res.writeHead(301, { Location: p + '/' }); return res.end() }
+      f = path.join(f, 'index.html')
+    }
+    if (!fs.existsSync(f)) { res.writeHead(404, { 'content-type': 'text/html' }); return res.end(fs.readFileSync(path.join(DIST, '404.html'))) }
+    res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f))
+  })
+  return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)))
+}
+
+// ---------- checks that need no browser ----------
+function checkFiles() {
+  const need = ['index.html', 'research/index.html', 'publications/index.html', '404.html', 'projects/index.html', 'lineart.js']
+  const projects = fs.readdirSync('src/content/projects').filter(f => f.endsWith('.md')).map(f => `projects/${f.replace(/\.md$/, '')}/index.html`)
+  const missing = [...need, ...projects].filter(f => !fs.existsSync(path.join(DIST, f)))
+  ok('pages: every expected page was built', !missing.length, missing.length ? 'missing ' + missing.join(', ') : `${need.length + projects.length} pages`)
+  ok('pages: no CV page until the CV is updated (issue #3)', !fs.existsSync(path.join(DIST, 'cv')) && !/href="\/cv\/?"/.test(fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')))
+
+  // every internal link and #fragment resolves inside dist/
+  const html = []; const walk = d => fs.readdirSync(d).forEach(f => { const p = path.join(d, f); fs.statSync(p).isDirectory() ? walk(p) : p.endsWith('.html') && html.push(p) }); walk(DIST)
+  const ids = f => new Set([...fs.readFileSync(f, 'utf8').matchAll(/\sid="([^"]+)"/g)].map(m => m[1]))
+  const bad = []
+  for (const f of html) {
+    const src = fs.readFileSync(f, 'utf8'), rel = '/' + path.relative(DIST, f).replace(/index\.html$/, '')
+    // canonical and og: URLs name the page itself on the live domain, so only real links and assets are followed
+    for (const [, h] of src.replace(/<link rel="canonical"[^>]*>/g, '').matchAll(/\s(?:href|src)="([^"]+)"/g)) {
+      let u = h.replace(/^https:\/\/jowch\.github\.io/, '')
+      if (/^(https?:|mailto:|data:)/.test(u)) continue
+      if (/^\/[A-Z][\w.-]*\.jl\//.test(u)) continue // another repo's gh-pages docs, served under the same domain
+      const [p, frag] = u.split('#'), target = p === '' ? f : path.join(DIST, p.startsWith('/') ? p : path.join(path.dirname(rel), p))
+      const file = fs.existsSync(target) && fs.statSync(target).isDirectory() ? path.join(target, 'index.html') : target
+      if (!fs.existsSync(file)) { bad.push(`${rel} -> ${h}`); continue }
+      if (frag && file.endsWith('.html') && !ids(file).has(frag)) bad.push(`${rel} -> ${h} (no id="${frag}")`)
+    }
+  }
+  ok('links: every internal link and #anchor resolves', !bad.length, bad.length ? [...new Set(bad)].join('; ') : `${html.length} html files`)
+
+  // data: research areas only cite papers that are in pubs.yml
+  const pubs = YAML.parse(fs.readFileSync('pubs.yml', 'utf8')).filter(p => p.title && p.authors)
+  const dois = new Set(pubs.map(p => p.doi).filter(Boolean))
+  const research = YAML.parse(fs.readFileSync('src/data/research.yml', 'utf8'))
+  const orphan = research.flatMap(a => (a.papers || []).filter(d => !dois.has(d)))
+  ok('data: every DOI in research.yml is in pubs.yml', !orphan.length, orphan.join(', '))
+  return { pubs, research }
+}
+
+// ---------- browser helpers ----------
+const RULE = p => p.$eval('#rule', e => e.textContent)
+// downsampled luminance of the art canvas; lit = share of pixels that differ from the background (the top-left pixel),
+// so it works for the dark look (light lines on black) and the light look (coloured lines on porcelain)
+const sample = p => p.evaluate(() => {
+  const cv = document.getElementById('art'), s = document.createElement('canvas'); s.width = 160; s.height = 100
+  const c = s.getContext('2d'); c.drawImage(cv, 0, 0, 160, 100); const d = c.getImageData(0, 0, 160, 100).data, L = new Array(16000)
+  for (let i = 0; i < 16000; i++) L[i] = (d[4*i] + d[4*i+1] + d[4*i+2]) / 3
+  let lit = 0, sat = 0; const bg = L[0]; for (let i = 0; i < 16000; i++) if (Math.abs(L[i] - bg) > 24) { lit++; sat += Math.max(d[4*i], d[4*i+1], d[4*i+2]) - Math.min(d[4*i], d[4*i+1], d[4*i+2]) }
+  return { L, bg, lit: lit / 16000, sat: lit ? sat / lit : 0 }
+})
+// record 50 ms steps of visible change; a snap is one step far bigger than the steps around it
+// (smooth motion speeds up and slows down gradually)
+async function steps(page, n) {
+  let prev = await sample(page); const d = []
+  for (let k = 0; k < n; k++) { await page.clock.runFor(50); const s = await sample(page); d.push(diff(prev, s)); prev = s }
+  let spike = 0, at = 0
+  for (let k = 2; k < d.length - 2; k++) { const r = d[k] / ((d[k-2] + d[k-1] + d[k+1] + d[k+2]) / 4 + 0.3); if (r > spike) { spike = r; at = k } }
+  if (process.env.DEBUG_STEPS) console.log(d.map(x => x.toFixed(1)).join(' '))
+  return { spike, at, worst: d[at] }
+}
+// horizontal centre of the lit pixels, as a share of the window width
+const centroidX = a => { let w = 0, x = 0; a.L.forEach((v, i) => { const e = Math.abs(v - a.bg); if (e > 24) { w += e; x += e * (i % 160) } }); return w ? x / w / 160 : NaN }
+const diff = (a, b) => a.L.reduce((s, v, i) => s + Math.abs(v - b.L[i]), 0) / a.L.length
+async function open(browser, url, opt = {}) {
+  // the device is set to dark unless a check asks for light (Playwright's own default is light)
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: 'dark', ...opt })
+  const page = await ctx.newPage(); const errors = []
+  page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()))
+  await page.clock.install({ time: new Date('2027-01-01T12:00:00-08:00') })
+  await page.goto(url); await page.waitForLoadState('load')
+  return { ctx, page, errors }
+}
+const boxes = p => p.evaluate(() => Object.fromEntries([['name', '.tl .name'], ['menu', '.tr'], ['links', '.bl'], ['clock', '.br']].map(([k, s]) => {
+  const e = document.querySelector(s), r = e.getBoundingClientRect(); return [k, getComputedStyle(e).display === 'none' ? null : [r.x, r.y, r.width, r.height].map(Math.round)] })))
+const cardShown = p => p.evaluate(() => { const c = document.getElementById('card'), s = getComputedStyle(c); return s.visibility === 'visible' && +s.opacity > 0.9 })
+const pane = p => p.evaluate(() => [...document.querySelectorAll('[data-pane]')].filter(e => !e.hidden).map(e => e.dataset.pane).join(','))
+async function drag(page, pts, steps = 6) { await page.mouse.move(...pts[0]); await page.mouse.down(); for (const q of pts.slice(1)) await page.mouse.move(...q, { steps }); await page.mouse.up() }
+const circle = (cx, cy, r, n = 24) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)])
+
+const checks = {
+  async content(b, base, { pubs, research }) {
+    const { ctx, page } = await open(b, base + '/publications/')
+    const n = await page.$$eval('[data-pane=publications] .pub', e => e.length)
+    ok('content: Publications lists every paper in pubs.yml', n === pubs.length, `${n} on page, ${pubs.length} in pubs.yml`)
+    const noMe = await page.$$eval('[data-pane=publications] .pub', es => es.filter(e => !e.querySelector('.au .me')).map(e => e.querySelector('h3').textContent.slice(0, 50)))
+    ok('content: Jonathan is highlighted in every author list', !noMe.length, noMe.join('; '))
+    const years = await page.$$eval("[data-pane=publications] .ve", es => es.map(e => +(e.textContent.match(/· (\d{4})\b/) || [])[1]))
+    ok('content: papers run newest first', years.every((y, i) => y > 1900 && (!i || y <= years[i - 1])), years.join(' '))
+    const areas = await page.$$eval('[data-pane=research] .area', e => e.length)
+    ok('content: Research shows every area in research.yml', areas === research.length, `${areas} of ${research.length}`)
+    await ctx.close()
+  },
+
+  async navigation(b, base) {
+    const { ctx, page, errors } = await open(b, base + '/')
+    const st = async () => ({ path: new URL(page.url()).pathname, title: await page.title(), card: await cardShown(page), pane: await pane(page) })
+    const wait = () => page.waitForTimeout(700) // the card's CSS transition runs on the real clock
+    let s = await st(); ok('nav: home has no card open', s.path === '/' && !s.card && s.title === 'Jonathan Chen', JSON.stringify(s))
+    await page.click('.menu a[data-go=research]'); await wait(); s = await st()
+    ok('nav: Research opens the card at /research/', s.path === '/research/' && s.card && s.pane === 'research' && s.title.startsWith('Research'), JSON.stringify(s))
+    await page.click('.menu a[data-go=publications]'); await wait(); s = await st()
+    ok('nav: Publications swaps the card to /publications/', s.path === '/publications/' && s.card && s.pane === 'publications', JSON.stringify(s))
+    await page.click('.menu a[data-go=publications]'); await wait(); s = await st()
+    ok('nav: clicking the open page again closes the card', s.path === '/' && !s.card, JSON.stringify(s))
+    await page.click('.menu a[data-go=research]'); await wait(); await page.keyboard.press('Escape'); await wait(); s = await st()
+    ok('nav: Esc closes the card', s.path === '/' && !s.card, JSON.stringify(s))
+    await page.click('.menu a[data-go=research]'); await wait(); await page.click('#close'); await wait(); s = await st()
+    ok('nav: × closes the card', s.path === '/' && !s.card, JSON.stringify(s))
+    // closing steps back to the home entry it was opened from, so Back never reopens a closed card
+    const len = await page.evaluate(() => history.length)
+    await page.goForward(); await wait(); s = await st()
+    ok('nav: closing returns to the home history entry (Forward reopens the card)', s.path === '/research/' && s.card && s.pane === 'research', JSON.stringify(s))
+    const cur = await page.$$eval('.menu a[aria-current=page]', e => e.map(a => a.dataset.go))
+    ok('nav: the menu marks the open page (aria-current="page")', cur.join() === 'research', cur.join())
+    await page.click('.menu a[data-go=publications]'); await wait()
+    ok('nav: switching card to card adds no history entry', await page.evaluate(() => history.length) === len, `history ${len} -> ${await page.evaluate(() => history.length)}`)
+    await page.goto(base + '/research/'); await wait(); await page.click('#close'); await wait(); await page.goBack(); await wait(); s = await st()
+    ok('nav: after opening /research/ directly and closing, Back reopens it', s.path === '/research/' && s.card && s.pane === 'research', JSON.stringify(s))
+    await page.goto(base + '/publications/'); await wait(); s = await st()
+    ok('nav: loading /publications/ directly opens its card', s.card && s.pane === 'publications', JSON.stringify(s))
+    ok('nav: no script errors', !errors.length, errors.join('; '))
+    await ctx.close()
+  },
+
+  async notFound(b, base) {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: 'dark' }), page = await ctx.newPage(), errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    const res = await page.goto(base + '/no-such-page/'); await page.waitForTimeout(700)
+    const st = await page.evaluate(() => ({ pane: [...document.querySelectorAll('[data-pane]')].filter(e => !e.hidden).map(e => e.dataset.pane).join(','), frame: !!document.querySelector('.tl .name') && !!document.querySelector('.menu'), art: !!document.getElementById('art') }))
+    ok('not found: an unknown address gets a 404 with the shell and a "Not found" card', res.status() === 404 && st.pane === 'notfound' && st.frame && st.art && !errors.length, `HTTP ${res.status()} · ${JSON.stringify(st)}${errors.length ? ' · ' + errors.join('; ') : ''}`)
+    await page.screenshot({ path: path.join(OUT, 'desktop-notfound.png') }); await ctx.close()
+  },
+
+  async frame(b, base) {
+    // his rule: name, menu and links never move between views
+    const xs = []
+    for (const [label, opt] of [['desktop', {}], ['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }]]) {
+      const got = {}
+      for (const v of ['', 'research/', 'publications/']) {
+        const { ctx, page } = await open(b, base + '/' + v, opt); await page.waitForTimeout(700)
+        got[v.replace('/', '') || 'home'] = await boxes(page)
+        if (v) { // card text scrolls below the ×, never under it (PR 6)
+          const o = await page.evaluate(() => { const x = document.getElementById('close').getBoundingClientRect(), c = document.querySelector('.card-scroll').getBoundingClientRect(); return { x: Math.round(x.bottom), text: Math.round(c.top) } })
+          if (o.text < o.x) xs.push(`${label} ${v}: text area starts at ${o.text}px, × ends at ${o.x}px`)
+        }
+        await page.screenshot({ path: path.join(OUT, `${label}-${(v || 'home').replace('/', '')}.png`) }); await ctx.close()
+      }
+      const moved = ['name', 'menu', 'links', 'clock'].filter(k => JSON.stringify(got.home[k]) !== JSON.stringify(got.research[k]) || JSON.stringify(got.home[k]) !== JSON.stringify(got.publications[k]))
+      ok(`frame (${label}): name, menu, links and clock stay put across views`, !moved.length, moved.length ? moved.map(k => `${k}: ${JSON.stringify([got.home[k], got.research[k], got.publications[k]])}`).join('; ') : '')
+    }
+    ok('frame: card text starts below the × on desktop and phone', !xs.length, xs.join('; '))
+  },
+
+  async placement(b, base) {
+    // opening a card moves the art into the free space beside it, with or without reduced motion; closing brings it back
+    for (const rm of ['no-preference', 'reduce']) {
+      const { ctx, page } = await open(b, base + '/', { reducedMotion: rm })
+      await page.clock.runFor(500); const home = centroidX(await sample(page))
+      await page.click('.menu a[data-go=research]'); await page.clock.runFor(3000); await page.waitForTimeout(700)
+      const card = await page.$eval('#card', e => e.getBoundingClientRect().left / innerWidth), open_ = centroidX(await sample(page))
+      await page.keyboard.press('Escape'); await page.clock.runFor(3000); await page.waitForTimeout(700); const back = centroidX(await sample(page))
+      const name = rm === 'reduce' ? 'reduced motion' : 'motion'
+      ok(`placement (${name}): the art moves beside the open card and returns to centre when it closes`, Math.abs(home - 0.5) < 0.08 && open_ < card - 0.1 && Math.abs(back - 0.5) < 0.08, `art centre at ${home.toFixed(2)} → ${open_.toFixed(2)} (card starts at ${card.toFixed(2)}) → ${back.toFixed(2)} of the width`)
+      await ctx.close()
+    }
+  },
+
+  async alive(b, base) {
+    const { ctx, page } = await open(b, base + '/')
+    // over 3 s: some shapes drift slowly, so a 1 s window can see almost no change. A frozen canvas changes by exactly 0.
+    await page.clock.runFor(1500); const a = await sample(page); await page.clock.runFor(3000); const c = await sample(page)
+    ok('art: the canvas is drawn (lines on dark, not blank, not flooded)', a.lit > 0.01 && a.lit < 0.5, `lit ${(a.lit * 100).toFixed(1)}%`)
+    ok('art: the lines keep moving', diff(a, c) > 0.1, `mean change ${diff(a, c).toFixed(2)} grey levels over 3 s`)
+    await ctx.close()
+  },
+
+  async timing(b, base) {
+    // a new shape every 9 s of art time, and the change never snaps
+    const { ctx, page } = await open(b, base + '/')
+    const r0 = await RULE(page)
+    await page.clock.runFor(8500); const r1 = await RULE(page)
+    ok('timing: the first shape holds for its 9 s', r0 === r1, r0.slice(-20) + ' / ' + r1.slice(-20))
+    const sm = await steps(page, 90)
+    const r2 = await RULE(page)
+    ok('timing: a new shape starts at about 9 s', r2 !== r1, r2.slice(0, 60))
+    ok('timing: the change is smooth, no sudden jumps (largest step < 2x its neighbours)', sm.spike < 2, `worst step ${sm.worst.toFixed(2)} grey levels, ${sm.spike.toFixed(2)}x its neighbours, ${(8.5 + 0.05 * (sm.at + 1)).toFixed(2)} s`)
+    await page.screenshot({ path: path.join(OUT, 'desktop-mid-change.png') })
+    await ctx.close()
+  },
+
+  async drawing(b, base) {
+    const { ctx, page } = await open(b, base + '/')
+    await page.clock.runFor(500)
+    await drag(page, circle(640, 420, 150)); const r0 = await RULE(page)
+    await page.clock.runFor(2500); const r1 = await RULE(page)
+    ok('drawing: nothing changes for 3 s after the stroke', r1 === r0 && !/your drawing/.test(r1), r1.slice(0, 50))
+    await page.clock.runFor(800); const r2 = await RULE(page)
+    ok('drawing: at 3 s the drawing becomes the next shape', /^your drawing \(1 stroke\)/.test(r2), r2.slice(0, 60))
+    await page.clock.runFor(3000); await page.screenshot({ path: path.join(OUT, 'desktop-drawing-circle.png') })
+
+    // each new stroke restarts the wait, and all strokes are used (a smiley: two eyes and a mouth)
+    await drag(page, circle(580, 360, 14, 10)); await page.clock.runFor(2000)
+    await drag(page, circle(700, 360, 14, 10)); await page.clock.runFor(2000)
+    const mid = await RULE(page)
+    const rA = r2
+    await drag(page, Array.from({ length: 13 }, (_, i) => [560 + 160 * i / 12, 450 + 60 * Math.sin(Math.PI * i / 12)])); await page.clock.runFor(2500)
+    const r3 = await RULE(page)
+    ok('drawing: every new stroke restarts the 3 s wait', mid === rA && r3 === rA, (mid + ' | ' + r3).slice(0, 90))
+    await page.clock.runFor(800); const r4 = await RULE(page)
+    ok('drawing: all strokes drawn before the change are used together', /^your drawing \(3 strokes\)/.test(r4), r4.slice(0, 60))
+    await page.clock.runFor(4000); await page.screenshot({ path: path.join(OUT, 'desktop-drawing-smiley.png') })
+    // leaving a drawing: the hidden pen-up links stay hidden and brightness fades, no pop (his ask, 03:00 and 03:21 UTC)
+    await page.clock.runFor(4000); const ex = await steps(page, 60); const r6 = await RULE(page)
+    ok('drawing: leaving the drawing at 9 s is smooth, no pop in brightness', !/your drawing/.test(r6) && ex.spike < 2, `${ex.spike.toFixed(2)}x its neighbours · now ${r6.slice(0, 30)}`)
+
+    // a drag that starts on the open card or a link is not a drawing
+    await page.click('.menu a[data-go=publications]'); await page.waitForTimeout(700)
+    const before = await RULE(page)
+    await drag(page, [[900, 300], [1000, 400], [900, 500]]); await page.clock.runFor(3500)
+    const r5 = await RULE(page)
+    ok('drawing: dragging on the card does not draw', !/^your drawing/.test(r5), r5.slice(0, 50))
+    await ctx.close()
+  },
+
+  async touch(b, base) {
+    const { ctx, page } = await open(b, base + '/', { ...devices['iPhone 13'], deviceScaleFactor: 1 })
+    const cdp = await ctx.newCDPSession(page); await page.clock.runFor(500)
+    const pts = circle(195, 400, 90, 20)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1] }] })
+    for (const q of pts.slice(1)) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: q[0], y: q[1] }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    const scrolled = await page.evaluate(() => scrollY)
+    await page.clock.runFor(3300); const r = await RULE(page)
+    // only the mouse draws: Jonathan turned drawing off for touch ("It's a bit weird", 2027-01-01 05:00 UTC)
+    ok('touch: a finger drag on a phone does not draw', !/^your drawing/.test(r), r.slice(0, 60))
+    ok('touch: a finger drag does not scroll the page', scrolled === 0, `scrollY ${scrolled}`)
+    await page.clock.runFor(3000); await page.screenshot({ path: path.join(OUT, 'phone-after-touch.png') })
+    await ctx.close()
+  },
+
+  async reducedMotion(b, base) {
+    const { ctx, page } = await open(b, base + '/', { reducedMotion: 'reduce' })
+    await page.clock.runFor(500); const a = await sample(page); await page.clock.runFor(2000); const c = await sample(page)
+    ok('reduced motion: the art is drawn and holds still', a.lit > 0.01 && diff(a, c) < 0.05, `lit ${(a.lit * 100).toFixed(1)}%, change ${diff(a, c).toFixed(3)}`)
+    // drawing still works: the shape is replaced in one step 3 s after the last stroke, then holds
+    await drag(page, circle(640, 420, 150)); await page.clock.runFor(2500); const r1 = await RULE(page), d1 = await sample(page)
+    await page.clock.runFor(800); const r2 = await RULE(page), d2 = await sample(page); await page.clock.runFor(2000); const d3 = await sample(page)
+    ok('reduced motion: a drawing replaces the shape in one step at 3 s, then holds', !/^your drawing/.test(r1) && /^your drawing \(1 stroke\)/.test(r2) && diff(c, d1) < 0.05 && diff(d1, d2) > 0.3 && diff(d2, d3) < 0.05, `${r2.slice(0, 40)} · changes ${diff(c, d1).toFixed(2)} / ${diff(d1, d2).toFixed(2)} / ${diff(d2, d3).toFixed(2)}`)
+    await page.screenshot({ path: path.join(OUT, 'reduced-motion-drawing.png') })
+    await ctx.close()
+  },
+
+  async theme(b, base) {
+    // light or dark follows the device, also while the page is open; ?theme= overrides it (his choice, 2027-01-01 07:42 UTC)
+    const look = p => p.evaluate(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }))
+    const { ctx, page, errors } = await open(b, base + '/', { colorScheme: 'light' })
+    await page.clock.runFor(1500); const a = await sample(page), l = await look(page)
+    await page.screenshot({ path: path.join(OUT, 'light-home.png') })
+    ok('theme: a device set to light gets the light look', l.theme === 'light' && a.bg > 200, `${l.theme}, page ${l.bg}, canvas background ${a.bg.toFixed(0)}`)
+    ok('theme: light art is coloured lines on porcelain (not blank, not flooded)', a.lit > 0.01 && a.lit < 0.5 && a.sat > 30, `lit ${(a.lit * 100).toFixed(1)}%, mean saturation ${a.sat.toFixed(0)}`)
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.clock.runFor(3000); const d = await sample(page), dl = await look(page)
+    ok('theme: switching the device to dark while open switches the look, no reload', dl.theme === 'dark' && d.bg < 30 && d.lit > 0.01, `${dl.theme}, canvas background ${d.bg.toFixed(0)}, lit ${(d.lit * 100).toFixed(1)}%, saturation ${d.sat.toFixed(0)}`)
+    await page.emulateMedia({ colorScheme: 'light' }); await page.clock.runFor(3000); const back = await sample(page)
+    ok('theme: and back to light', (await look(page)).theme === 'light' && back.bg > 200 && back.sat > 30, `canvas background ${back.bg.toFixed(0)}, saturation ${back.sat.toFixed(0)}`)
+    await page.click('.menu a[data-go=research]'); await page.clock.runFor(2000); await page.screenshot({ path: path.join(OUT, 'light-research.png') })
+    ok('theme: no script errors', errors.length === 0, errors.join(' | ')); await ctx.close()
+    const o = await open(b, base + '/?theme=dark', { colorScheme: 'light' }); const ot = await look(o.page)
+    ok('theme: ?theme=dark overrides a light device', ot.theme === 'dark', ot.theme); await o.ctx.close()
+  },
+  async projects(b, base) {
+    const slugs = fs.readdirSync('src/content/projects').filter(f => f.endsWith('.md')).map(f => f.replace(/\.md$/, ''))
+    const bad = []
+    for (const s of ['', ...slugs]) {
+      const { ctx, page, errors } = await open(b, `${base}/projects/${s}${s ? '/' : ''}`)
+      const h1 = await page.$eval('h1', e => e.textContent.trim()).catch(() => '')
+      if (!h1 || errors.length) bad.push(`/projects/${s}: ${h1 ? '' : 'no h1 '}${errors.join('; ')}`)
+      await ctx.close()
+    }
+    ok('projects: every project page loads with a heading and no script errors', !bad.length, bad.join('; ') || `${slugs.length + 1} pages`)
+  },
+}
+
+// one image Jonathan can look at on his phone: every view on desktop and phone, plus the drawings
+async function proofSheet(browser) {
+  const rows = [['desktop-home', 'desktop-research', 'desktop-publications'], ['desktop-drawing-circle', 'desktop-drawing-smiley', 'desktop-mid-change', 'desktop-notfound'], ['phone-home', 'phone-research', 'phone-publications', 'phone-after-touch']]
+  // a screenshot left over from an earlier run (after --only, or a crash) would show an old build as current
+  const fresh = p => fs.existsSync(p) && fs.statSync(p).mtimeMs >= START
+  const img = f => { const p = path.join(OUT, f + '.png'); return fresh(p) ? `<figure><img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}"><figcaption>${f}</figcaption></figure>` : `<figure style="width:200px;height:360px;border:1px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center"><figcaption>${f}<br>not run this time</figcaption></figure>` }
+  const html = `<body style="margin:0;padding:24px;background:#000;color:#8b959d;font:14px system-ui">` + rows.map(r => `<div style="display:flex;gap:16px;margin-bottom:16px;align-items:flex-start">${r.map(img).join('')}</div>`).join('') +
+    `<style>figure{margin:0}img{display:block;height:360px;border:1px solid #222}figcaption{padding-top:6px}</style></body>`
+  const page = await browser.newPage({ viewport: { width: 1800, height: 800 } }); await page.setContent(html)
+  await page.screenshot({ path: path.join(OUT, 'proof-sheet.png'), fullPage: true }); await page.close()
+}
+
+;(async () => {
+  if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error(`No build in ${DIST}. Run npm run build first.`); process.exit(2) }
+  const data = checkFiles()
+  const srv = await serve(), base = `http://127.0.0.1:${srv.address().port}`
+  const browser = await chromium.launch()
+  for (const [name, fn] of Object.entries(checks)) {
+    if (ONLY && !ONLY.includes(name)) continue
+    try { await fn(browser, base, data) } catch (e) { ok(`${name}: ran without crashing`, false, e.message.split('\n')[0]) }
+  }
+  await proofSheet(browser)
+  await browser.close(); srv.close()
+  const failed = results.filter(r => !r.pass)
+  console.log(`\n${results.length - failed.length} of ${results.length} checks passed. Screenshots in ${OUT}, all of them on one page in proof-sheet.png`)
+  process.exit(failed.length ? 1 : 0)
+})()
