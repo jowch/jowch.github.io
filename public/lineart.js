@@ -119,7 +119,7 @@ class LineArt extends Shim {
     const r0 = +this.rnd(0.12, 0.45).toFixed(2);
     const off = gens || gest ? 0 : law === 'ring' ? +this.rnd(0.3, 0.5).toFixed(2) : (this.rand() < 0.35 ? +this.rnd(0.05, 0.2).toFixed(2) : 0);
     const turn = gest ? +(this.rnd(0.008, 0.025) * (wind < 0 ? -1 : 1)).toFixed(3) : gens ? +(this.rnd(0, 0.012) * (this.rand() < 0.5 ? -1 : 1)).toFixed(3) : +(this.rnd(0.02, 0.1) * (this.rand() < 0.5 ? -1 : 1)).toFixed(3);
-    const palettes = [[[245,196,122],[224,118,62]], [[232,238,242],[150,190,214]], [[243,214,160],[230,236,240]], [[206,226,234],[120,170,190]], [[240,200,150],[200,120,140]]];
+    const palettes = this.props.palettes || [[[245,196,122],[224,118,62]], [[232,238,242],[150,190,214]], [[243,214,160],[230,236,240]], [[206,226,234],[120,170,190]], [[240,200,150],[200,120,140]]];
     const pal = this.pick(palettes);
     const cx = inside ? Math.max(-200, Math.min(200, this.mx - this.CX)) : 0, cy = inside ? Math.max(-120, Math.min(120, this.my - this.CY)) : 0;
     let groups = null;
@@ -317,7 +317,7 @@ class LineArt extends Shim {
   draw(){
     const ctx = this.ctx; if (!ctx || !this.cur) return;
     ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = this.BG; ctx.fillRect(0, 0, this.W, this.H);
-    ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 0.8; ctx.lineJoin = 'round';
+    ctx.globalCompositeOperation = this.props.blend || 'lighter'; ctx.lineWidth = this.props.width ?? 0.8; ctx.lineJoin = 'round';
     const R = this.R, ca = Math.cos(this.ang), sa = Math.sin(this.ang), M = this.M;
     for (let j = 0; j < this.N; j++) {
       const p = this.cur[j], c = this.col[j];
@@ -327,7 +327,7 @@ class LineArt extends Shim {
       // otherwise it is drawn in short runs, each with its own alpha, so brightness never steps
       let mn = 1, mxb = 0; for (let i = 0; i < M; i++) { const v = br[i]; if (v < mn) mn = v; if (v > mxb) mxb = v; }
       if (mxb < 0.004) continue;
-      const A = 0.42 * (1 - dim) + 0.34 * dim;
+      const A = (0.42 * (1 - dim) + 0.34 * dim) * (this.props.alpha ?? 1);
       const run = (i0, i1, al) => {
         ctx.strokeStyle = 'rgba(' + rgb + ',' + al.toFixed(4) + ')'; ctx.beginPath();
         const im = (i0 - 1 + M) % M; let px = X(2 * im), py = Y(2 * im), cx = X(2 * (i0 % M)), cy = Y(2 * (i0 % M));
