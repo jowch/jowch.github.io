@@ -3,13 +3,12 @@
 // and Research and Publications open in a glass card. Every view is rendered on every page,
 // so switching views is instant and each still has its own address.
 import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'yaml'
 import { marked } from 'marked'
 import { loadPubs, ME, type Pub } from '../lib/pubs'
 
-interface Props { view: 'home' | 'research' | 'publications'; title?: string }
+interface Props { view: 'home' | 'research' | 'publications' | 'notfound'; title?: string }
 const { view, title } = Astro.props
 const SITE = 'Jonathan Chen'
 const fullTitle = title ? `${title} · ${SITE}` : SITE
@@ -17,6 +16,7 @@ const descriptions = {
   home: 'Jonathan Chen: PhD student at UCLA studying innate immunity and early bacterial surface sensing, and building tools for reproducible, interactive science.',
   research: 'Research by Jonathan Chen at UCLA: antimicrobial peptides and innate immunity, and how bacteria sense a surface before forming a biofilm.',
   publications: 'Publications by Jonathan Chen: papers on antimicrobial peptides, innate immunity and bacterial surface sensing.',
+  notfound: 'This page does not exist on Jonathan Chen\'s site.',
 }
 const description = descriptions[view]
 
@@ -45,7 +45,12 @@ function authors(p: Pub) {
   keep.forEach((i, k) => { if (k > 0 && i - keep[k - 1] > 1) out.push({ n: '…', me: false, gap: true }); out.push({ n: names[i], me: i === me }) })
   return out
 }
-const venue = (p: Pub) => p.type === 'thesis' ? `Thesis · ${p.publisher ?? ''}` : (p.publisher ?? '')
+const venue = (p: Pub) => p.publisher ?? ''
+// Species names are set in italics, as in the journals
+const SPECIES = /\b(Pseudomonas aeruginosa|Vibrio cholerae|Escherichia coli|Staphylococcus aureus|P\. aeruginosa|V\. cholerae|E\. coli)\b/g
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const ttl = (t: string) => esc(t).replace(SPECIES, '<i>$1</i>')
+const kind = (p: Pub) => p.type === 'thesis' ? 'Thesis' : 'Article'
 const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefined)
 ---
 
@@ -62,17 +67,21 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content={new URL('/og.jpg', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script is:inline src="/lineart.js"></script>
   </head>
   <body data-view={view}>
     <div class="stage" id="stage">
       <canvas id="art" role="img" aria-label="Fine curved lines slowly bending from one pattern into the next. With a mouse, drag across them to draw a shape."></canvas>
 
-      <div class="card" id="card" role="dialog" aria-label="Page" aria-hidden={view === 'home' ? 'true' : 'false'}>
+      <div class="card" id="card" role="dialog" aria-labelledby={view === 'home' ? undefined : `h-${view}`} aria-hidden={view === 'home' ? 'true' : 'false'}>
         <a href="/" class="x" id="close" aria-label="Close">×</a>
         <div class="card-scroll" tabindex="-1">
           <section data-pane="research" hidden={view !== 'research'}>
-            <h1>Research</h1>
+            <h1 id="h-research">Research</h1>
             <p class="intro">I work in Gerard Wong's lab at UCLA, on two questions about what happens at a boundary.</p>
             {research.map(area => (
               <div class="area">
@@ -80,22 +89,26 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
                 <p set:html={marked.parseInline(area.summary)} />
                 {(area.papers ?? []).map(d => byDoi.get(d)).filter(Boolean).map(p => (
                   <div class="pub mini">
-                    <h3><a href={href(p!)}>{p!.title}</a></h3>
-                    <p class="ve">{venue(p!)} · {p!.published}</p>
+                    <h3 set:html={ttl(p!.title)} />
+                    <p class="ve">{venue(p!)} · {p!.published}{href(p!) && <> · <a class="go" href={href(p!)} aria-label={`${kind(p!)}: ${p!.title}`}>{kind(p!)}</a></>}</p>
                   </div>
                 ))}
               </div>
             ))}
           </section>
           <section data-pane="publications" hidden={view !== 'publications'}>
-            <h1>Publications</h1>
+            <h1 id="h-publications">Publications</h1>
             {pubs.map(p => (
               <div class="pub">
-                <h3>{href(p) ? <a href={href(p)}>{p.title}</a> : p.title}</h3>
-                <p class="au">{authors(p).map((a, k, all) => <><span class:list={[a.me && 'me']}>{a.n}</span>{k < all.length - 1 && ', '}</>)}{p.authors.length > 5 && <span class="n"> ({p.authors.length} authors)</span>}</p>
-                <p class="ve">{venue(p)} · {p.published}</p>
+                <h3 set:html={ttl(p.title)} />
+                <p class="au">{authors(p).map((a, k, all) => <><span class:list={[a.me && 'me']}>{a.n}</span>{k < all.length - 1 && ', '}</>)}</p>
+                <p class="ve">{venue(p)} · {p.published}{href(p) && <> · <a class="go" href={href(p)} aria-label={`${kind(p)}: ${p.title}`}>{kind(p)}</a></>}</p>
               </div>
             ))}
+          </section>
+          <section data-pane="notfound" hidden={view !== 'notfound'}>
+            <h1 id="h-notfound">Not found</h1>
+            <p class="intro">There is no page at this address. Try <a href="/research/" data-go="research" class="u">Research</a> or <a href="/publications/" data-go="publications" class="u">Publications</a>.</p>
           </section>
         </div>
       </div>
@@ -109,7 +122,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       </nav>
       <div class="corner bl links">{links.map(l => <a href={l.href}>{l.label}</a>)}</div>
       <div class="corner br clock" id="clock">Los Angeles</div>
-      <p class="rule" id="rule" aria-hidden="true"></p>
+      <!-- the current formula, not shown; the site checks read it to time shape changes -->
+      <p id="rule" hidden></p>
     </div>
 
     <script is:inline>
@@ -148,17 +162,20 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           moveArt()
           addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
         }
-        const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen' }
+        const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen', notfound: 'Not found · Jonathan Chen' }
         const paths = { home: '/', research: '/research/', publications: '/publications/' }
         const show = (v, push, focus = push) => {
-          view = v; body.dataset.view = v; goal = place(v); moveArt()
+          const from = view; view = v; body.dataset.view = v; goal = place(v); moveArt()
           card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
+          if (v === 'home') card.removeAttribute('aria-labelledby'); else card.setAttribute('aria-labelledby', 'h-' + v)
           document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== v })
           document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
           if (v !== 'home') card.querySelector('.card-scroll').scrollTop = 0
           document.title = titles[v]
           if (push) history.pushState({ v }, '', paths[v])
           if (v !== 'home' && focus) card.querySelector('.card-scroll').focus({ preventScroll: true })
+          // closing with the keyboard puts focus back on the menu item for the card that was open
+          if (v === 'home' && card.contains(document.activeElement)) (document.querySelector(`.menu a[data-go="${from}"]`) || document.querySelector('.name')).focus({ preventScroll: true })
         }
         // closing returns to the home entry the card was opened from, so Back doesn't reopen it
         const close = () => {
@@ -184,48 +201,53 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     </script>
 
     <style is:global>
-      :root { color-scheme: dark; --bg: #0b0c0d; --ink: #eef1f3; --ink-2: #c4cbd0; --mut: #8b959d; --dim: #5b656d; --accent: #f3c98b; --m: 48px }
+      :root { color-scheme: dark; --bg: #0b0c0d; --ink: #eef1f3; --ink-2: #c4cbd0; --mut: #8b959d; --dim: #5b656d; --accent: #f3c98b; --m: 48px;
+        /* one type scale: caption, small, body, heading, title. Weights: text 350, name/menu/titles 300, headings 300, page title 200 */
+        --t-xs: 12px; --t-s: 13.5px; --t-m: 15px; --t-l: 20px; --t-xl: 32px }
       html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden }
-      body { color: #d9dee2; font-family: 'Geist Variable', system-ui, sans-serif; font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased }
+      body { color: #d9dee2; font-family: 'Geist Variable', system-ui, sans-serif; font-size: var(--t-m); font-weight: 350; line-height: 1.6; -webkit-font-smoothing: antialiased }
       a { color: inherit; text-decoration: none }
       a:hover, a:focus-visible { color: var(--accent) }
       :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px }
       .stage { position: fixed; inset: 0; overflow: hidden }
       #art { position: absolute; left: 0; top: 0; cursor: crosshair }
-      .corner { position: absolute; font-size: 13.5px; color: var(--mut); z-index: 2 }
+      .corner { position: absolute; font-size: var(--t-s); color: var(--mut); z-index: 2 }
       .tl { left: var(--m); top: var(--m); width: 330px } .tl p { margin: 6px 0 0; line-height: 1.5 }
-      .tl .name { font-size: 15px; color: var(--ink) } .name-h { margin: 0; font: inherit }
+      .tl .name { font-size: var(--t-m); font-weight: 300; color: var(--ink) } .name-h { margin: 0; font: inherit }
       .tr { right: var(--m); top: var(--m); display: flex; gap: 28px }
-      .menu a { font-size: 14.5px; color: var(--ink-2) } .menu a[aria-current] { color: var(--accent) }
+      .menu a { font-size: var(--t-m); font-weight: 300; color: var(--ink-2) } .menu a[aria-current] { color: var(--accent) }
       .bl { left: var(--m); bottom: var(--m); display: flex; gap: 20px } .bl a { color: var(--mut) }
       .br { right: var(--m); bottom: var(--m); font-variant-numeric: tabular-nums }
-      .rule { position: absolute; left: 0; right: 0; bottom: 18px; margin: 0; text-align: center; font: 10.5px/1 'Geist Mono Variable', monospace; color: #3c454c; letter-spacing: .03em; pointer-events: none }
       .card { position: absolute; top: 112px; bottom: 88px; right: var(--m); width: min(560px, 46vw); z-index: 3;
         background: rgba(11, 12, 13, .72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         border: 1px solid rgba(255, 255, 255, .07); border-radius: 14px; overflow: hidden;
         transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1) }
       body[data-view='home'] .card { opacity: 0; transform: translateX(24px); pointer-events: none; visibility: hidden; transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), visibility 0s .55s }
-      .card-scroll { position: absolute; inset: 56px 0 0; overflow-y: auto; padding: 4px 48px 36px; -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); scrollbar-width: thin; scrollbar-color: #22272b transparent; overscroll-behavior: contain }
+      .card-scroll { position: absolute; inset: 56px 0 0; overflow-y: auto; padding: 4px 48px 36px; -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 28px), transparent); scrollbar-width: thin; scrollbar-color: #22272b transparent; overscroll-behavior: contain }
       .x { position: absolute; right: 14px; top: 10px; z-index: 1; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--mut) }
-      .card h1 { font-size: 32px; font-weight: 300; color: var(--ink); margin: 0 0 8px }
-      .card h2 { font-size: 20px; font-weight: 400; color: var(--ink); margin: 36px 0 8px }
+      .card h1 { font-size: var(--t-xl); font-weight: 200; color: var(--ink); margin: 0 0 8px }
+      .card h2 { font-size: var(--t-l); font-weight: 300; color: var(--ink); margin: 36px 0 8px }
       .card .intro, .area > p { color: #aab3ba; margin: 0 0 6px }
       .pub { padding: 18px 0; border-top: 1px solid #1a1e21 } .pub.mini { padding: 12px 0 }
-      .pub h3 { font-size: 15.5px; font-weight: 400; line-height: 1.45; margin: 0 0 6px; color: var(--ink) } .pub.mini h3 { font-size: 14.5px }
-      .pub .au { font-size: 13.5px; color: #7f8990; margin: 0 } .pub .me { color: #d9dee2; font-weight: 500 } .pub .n { color: var(--dim) }
-      .pub .ve { font: 11.5px/1.4 'Geist Mono Variable', monospace; color: var(--dim); margin: 6px 0 0; letter-spacing: .02em }
+      .pub h3 { font-size: var(--t-m); font-weight: 300; line-height: 1.45; margin: 0 0 6px; color: var(--ink) }
+      .pub .au { font-size: var(--t-s); color: #7f8990; margin: 0 } .pub .me { color: #d9dee2; font-weight: 450 }
+      .pub .ve { font-size: var(--t-xs); line-height: 1.4; color: #7a848b; margin: 6px 0 0; font-variant-numeric: tabular-nums }
+      .pub .go { position: relative; color: var(--ink-2); border-bottom: 1px solid #3a4248 }
+      .pub .go::after { content: ''; position: absolute; inset: -14px -12px }  /* 44 px tap area, no visual change */ .pub .go:hover, .pub .go:focus-visible { color: var(--accent); border-color: currentColor }
+      body[data-view='notfound'] .card { bottom: auto; height: 240px }
+      .card .u { color: var(--ink); border-bottom: 1px solid #3a4248 } .card .u:hover { color: var(--accent); border-color: currentColor }
       @media (max-width: 719px) {
         :root { --m: 22px }
-        .tl { width: auto; right: var(--m); top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { font-size: 13px; max-width: 300px }
+        .tl { width: auto; right: var(--m); top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { max-width: 300px }
         body:not([data-view='home']) .tl p { display: none }
         .tr { top: auto; right: auto; left: var(--m); bottom: calc(var(--m) + 30px + env(safe-area-inset-bottom)); gap: 26px }
-        .menu a { font-size: 15.5px; padding: 6px 0 }
-        .bl { bottom: calc(var(--m) + env(safe-area-inset-bottom)); gap: 16px; font-size: 13px }
-        .br, .rule { display: none }
+        .menu a { padding: 6px 0 }
+        .bl { bottom: calc(var(--m) + env(safe-area-inset-bottom)); gap: 16px }
+        .br { display: none }
         .card { top: 190px; bottom: calc(96px + env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; border-radius: 16px }
         body[data-view='home'] .card { transform: translateY(40px) }
         .card-scroll { top: 50px; padding: 2px 22px 28px }
-        .card h1 { font-size: 26px }
+        :root { --t-xl: 26px }
       }
       @media (prefers-reduced-motion: reduce) { .card { transition: none } }
     </style>
