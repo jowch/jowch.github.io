@@ -49,7 +49,7 @@ jobs:
         run: |
           gh extension install github/gh-pr-artifact
           gh pr-artifact publish ${{ github.event.pull_request.number }} --repo ${{ github.repository }} \
-            --name "verify-site proof (CI)" --body-file proof/report.md \
+            --name "verify-site proof CI" --body-file proof/report.md \
             --commit ${{ github.event.pull_request.head.sha }} \
             --attach proof/checks/proof-sheet.png \
             --attach proof/motion/motion.mp4 \

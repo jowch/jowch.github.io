@@ -101,15 +101,15 @@ A pass count alone is not proof. Every report carries:
 
 Proof for a PR goes in its **Artifacts** tab (GitHub's pull request artifacts, in preview), not in comments.
 
-- **CI publishes the full proof by itself.** `.github/workflows/pr-proof.yml` runs the checks and the motion recording on every PR from this repository. It publishes "verify-site proof (CI)" as Markdown with the proof sheet, the video and the contact sheet attached, tied to the PR's head commit. Don't repeat that work by hand.
+- **CI publishes the full proof by itself.** `.github/workflows/pr-proof.yml` runs the checks and the motion recording on every PR from this repository. It publishes "verify-site proof CI" as Markdown with the proof sheet, the video and the contact sheet attached, tied to the PR's head commit. Don't repeat that work by hand.
 - **You publish your look verdict.** Write it as Markdown, then run:
 
   ```
   node .claude/skills/verify-site/scripts/proof-report.cjs --verdict verdict.md --html /tmp/proof/report.html --publish <PR>
   ```
 
-  This publishes "verify-site proof" as one static HTML page: your verdict, the check table, and the proof sheet and contact sheet inlined as JPEGs. It uses only `gh api`, so it works in agent sessions that can't reach GitHub's upload host. It can't carry the video, because the agent proxy refuses request bodies over about 1 MB. The proxy also refuses any `<script>`, since artifacts must be static. Publishing under the same name replaces your earlier version.
-- **The reviewer** repeats the look judgement on their own run, and puts it in the review or publishes it with `--name "look verdict (review)"`.
+  This publishes "verify-site proof" as one static HTML page: your verdict, the check table, and the proof sheet and contact sheet inlined as JPEGs. It uses only `gh api`, so it works in agent sessions that can't reach GitHub's upload host. It can't carry the video, because the agent proxy refuses request bodies over about 1 MB. The proxy also refuses any `<script>`, since artifacts must be static. Publishing under the same name replaces your earlier version. Names may hold only letters, digits, spaces, periods, hyphens and underscores, so no parentheses.
+- **The reviewer** repeats the look judgement on their own run, and puts it in the review or publishes it with `--name "look verdict review"`.
 - The tab lists only artifacts tied to the PR's current head commit, or to no commit. After a new push, publish again, or the old artifact drops out of the default view. `proof-report.cjs --publish` ties the artifact to the head and warns if the checked commit is a different one.
 
 Outside a PR, copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them to your reply. Jonathan may look, but the verdict is yours and the reviewer's.
