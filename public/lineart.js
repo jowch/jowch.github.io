@@ -371,17 +371,20 @@ class LineArt extends Shim {
     if ('IntersectionObserver' in window) { this.io = new IntersectionObserver((es) => { const v = es[0].isIntersecting; if (v !== this.state.playing) this.setState({ playing: v }, () => { if (this.running()) this.loop(); }); }); this.io.observe(cv); }
     return this;
   }
-  // full-page use: pointer events (mouse, pen and touch) and resizing with the window
+  // full-page use: mouse input and resizing with the window
   mountPage(cv, host, o){
     this.W = o.W; this.H = o.H; this.CX = o.CX; this.CY = o.CY; this.R = o.R; this.BG = o.BG || '#030405';
     cv.style.width = this.W + 'px'; cv.style.height = this.H + 'px';
     const h = this.renderVals(), skip = (e) => e.target.closest && e.target.closest('a,button,input,.card');
+    // drawing and steering are for the mouse only; on touch screens the art just plays
+    const mouse = (e) => e.pointerType === 'mouse';
     const ev = (e) => ({ clientX: e.clientX, clientY: e.clientY, button: e.button, currentTarget: cv, target: e.target, preventDefault: () => e.preventDefault() });
-    host.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' && !this.drag) return; if (skip(e) && !this.drag) { h.leave(); return; } h.move(ev(e)); });
-    host.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') h.leave(); });
-    host.addEventListener('pointerdown', (e) => { if (skip(e)) return; if (e.pointerType !== 'mouse') { try { host.setPointerCapture(e.pointerId); } catch (_) {} } h.down(ev(e)); });
+    host.addEventListener('pointermove', (e) => { if (!mouse(e)) return; if (skip(e) && !this.drag) { h.leave(); return; } h.move(ev(e)); });
+    host.addEventListener('pointerleave', (e) => { if (mouse(e)) h.leave(); });
+    host.addEventListener('pointerdown', (e) => { if (!mouse(e) || skip(e)) return; h.down(ev(e)); });
     const end = (e) => {
-      const had = !!this.drag; h.up(); if (e.pointerType !== 'mouse') { this.mx = this.my = -9999; }
+      if (!mouse(e)) return;
+      const had = !!this.drag; h.up();
       // with reduced motion nothing animates, so the drawing replaces the shape in one step, 3 s after the last stroke
       if (had && this.still()) { clearTimeout(this.stillT); this.stillT = setTimeout(() => { this.newKey(); this.step(0, true); this.draw(); }, 3000); }
     };
