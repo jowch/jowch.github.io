@@ -63,8 +63,16 @@ const sample = p => p.evaluate(() => {
   const cv = document.getElementById('art'), s = document.createElement('canvas'); s.width = 160; s.height = 100
   const c = s.getContext('2d'); c.drawImage(cv, 0, 0, 160, 100); const d = c.getImageData(0, 0, 160, 100).data, L = new Array(16000)
   for (let i = 0; i < 16000; i++) L[i] = (d[4*i] + d[4*i+1] + d[4*i+2]) / 3
-  let lit = 0, sat = 0; const bg = L[0]; for (let i = 0; i < 16000; i++) if (Math.abs(L[i] - bg) > 24) { lit++; sat += Math.max(d[4*i], d[4*i+1], d[4*i+2]) - Math.min(d[4*i], d[4*i+1], d[4*i+2]) }
-  return { L, bg, lit: lit / 16000, sat: lit ? sat / lit : 0 }
+  let lit = 0; const bg = L[0]; for (let i = 0; i < 16000; i++) if (Math.abs(L[i] - bg) > 24) lit++
+  return { L, bg, lit: lit / 16000 }
+})
+// colour of the lines at full resolution: mean saturation (max - min channel) of pixels that clearly differ from the background
+// (downsampling blends thin lines into the background and hides their colour)
+const colour = p => p.evaluate(() => {
+  const cv = document.getElementById('art'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data
+  const bg = (d[0] + d[1] + d[2]) / 3; let n = 0, s = 0
+  for (let i = 0; i < d.length; i += 16) { const l = (d[i] + d[i+1] + d[i+2]) / 3; if (Math.abs(l - bg) > 40) { n++; s += Math.max(d[i], d[i+1], d[i+2]) - Math.min(d[i], d[i+1], d[i+2]) } }
+  return n ? s / n : 0
 })
 // record 50 ms steps of visible change; a snap is one step far bigger than the steps around it
 // (smooth motion speeds up and slows down gradually)
@@ -270,16 +278,17 @@ const checks = {
 
   async theme(b, base) {
     // light or dark follows the device, also while the page is open; ?theme= overrides it (his choice, 2027-01-01 07:42 UTC)
+    const SAT = 20 // at full resolution, grey or black lines on porcelain score under 10; the light look's shapes scored 43 to 81 over 16 seeds
     const look = p => p.evaluate(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }))
     const { ctx, page, errors } = await open(b, base + '/', { colorScheme: 'light' })
-    await page.clock.runFor(1500); const a = await sample(page), l = await look(page)
+    await page.clock.runFor(1500); const a = await sample(page), l = await look(page), ac = await colour(page)
     await page.screenshot({ path: path.join(OUT, 'light-home.png') })
     ok('theme: a device set to light gets the light look', l.theme === 'light' && a.bg > 200, `${l.theme}, page ${l.bg}, canvas background ${a.bg.toFixed(0)}`)
-    ok('theme: light art is coloured lines on porcelain (not blank, not flooded)', a.lit > 0.01 && a.lit < 0.5 && a.sat > 30, `lit ${(a.lit * 100).toFixed(1)}%, mean saturation ${a.sat.toFixed(0)}`)
-    await page.emulateMedia({ colorScheme: 'dark' }); await page.clock.runFor(3000); const d = await sample(page), dl = await look(page)
-    ok('theme: switching the device to dark while open switches the look, no reload', dl.theme === 'dark' && d.bg < 30 && d.lit > 0.01, `${dl.theme}, canvas background ${d.bg.toFixed(0)}, lit ${(d.lit * 100).toFixed(1)}%, saturation ${d.sat.toFixed(0)}`)
-    await page.emulateMedia({ colorScheme: 'light' }); await page.clock.runFor(3000); const back = await sample(page)
-    ok('theme: and back to light', (await look(page)).theme === 'light' && back.bg > 200 && back.sat > 30, `canvas background ${back.bg.toFixed(0)}, saturation ${back.sat.toFixed(0)}`)
+    ok('theme: light art is coloured lines on porcelain (not blank, not flooded)', a.lit > 0.01 && a.lit < 0.5 && ac > SAT, `lit ${(a.lit * 100).toFixed(1)}%, line saturation ${ac.toFixed(0)}`)
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.clock.runFor(3000); const d = await sample(page), dl = await look(page), dc = await colour(page)
+    ok('theme: switching the device to dark while open switches the look, no reload', dl.theme === 'dark' && d.bg < 30 && d.lit > 0.01, `${dl.theme}, canvas background ${d.bg.toFixed(0)}, lit ${(d.lit * 100).toFixed(1)}%, line saturation ${dc.toFixed(0)}`)
+    await page.emulateMedia({ colorScheme: 'light' }); await page.clock.runFor(5000); const back = await sample(page), bc = await colour(page)
+    ok('theme: and back to light', (await look(page)).theme === 'light' && back.bg > 200 && bc > SAT, `canvas background ${back.bg.toFixed(0)}, line saturation ${bc.toFixed(0)}`)
     await page.click('.menu a[data-go=research]'); await page.clock.runFor(2000); await page.screenshot({ path: path.join(OUT, 'light-research.png') })
     ok('theme: no script errors', errors.length === 0, errors.join(' | ')); await ctx.close()
     const o = await open(b, base + '/?theme=dark', { colorScheme: 'light' }); const ot = await look(o.page)
