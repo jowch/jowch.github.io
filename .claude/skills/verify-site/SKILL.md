@@ -86,6 +86,7 @@ For motion, record it in real time and read the contact sheet frame by frame. Wa
 
 ```
 node .claude/skills/verify-site/scripts/record-motion.cjs     # serves dist/ itself; writes /tmp/site-motion/motion.mp4 and contact-sheet.png
+node .claude/skills/verify-site/scripts/record-motion.cjs --scheme light --out /tmp/site-motion-light   # the light look (the default records a device set to dark)
 ```
 
 A reviewer repeats this judgement independently, on their own run, and says in the review what they saw.

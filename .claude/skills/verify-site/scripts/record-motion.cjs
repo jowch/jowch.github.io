@@ -2,7 +2,7 @@
 // Records the home page in real time so you can watch the motion: one shape change, a drawn circle
 // becoming the next shape, and that drawing leaving. Writes motion.mp4 (and .webm) and a contact sheet of frames.
 // Usage: node .claude/skills/verify-site/scripts/record-motion.cjs [--dist dist] [--out /tmp/site-motion]
-// Serves --dist itself. Pass --url instead to record a running server or the live site.
+// --scheme light records the light look. Serves --dist itself. Pass --url instead to record a running server or the live site.
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d }
@@ -12,7 +12,8 @@ fs.mkdirSync(OUT, { recursive: true })
   let srv = null, URL_ = arg('url')
   if (!URL_) { srv = await require('./serve-dist.cjs').serve(DIST); URL_ = `http://127.0.0.1:${srv.address().port}` }
   const b = await chromium.launch()
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, recordVideo: { dir: OUT, size: { width: 1280, height: 800 } } })
+  // the device is set to dark unless --scheme light is given (Playwright's own default is light)
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: arg('scheme', 'dark'), recordVideo: { dir: OUT, size: { width: 1280, height: 800 } } })
   const page = await ctx.newPage(); await page.goto(URL_ + '/')
   await page.waitForTimeout(11000) // first change at 9 s
   await page.mouse.move(790, 420); await page.mouse.down()
