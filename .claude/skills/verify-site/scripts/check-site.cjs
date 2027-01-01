@@ -103,6 +103,11 @@ const boxes = p => p.evaluate(() => Object.fromEntries([['name', '.tl .name'], [
   const e = document.querySelector(s), r = e.getBoundingClientRect(); return [k, getComputedStyle(e).display === 'none' ? null : [r.x, r.y, r.width, r.height].map(Math.round)] })))
 const cardShown = p => p.evaluate(() => { const c = document.getElementById('card'), s = getComputedStyle(c); return s.visibility === 'visible' && +s.opacity > 0.9 })
 const pane = p => p.evaluate(() => [...document.querySelectorAll('[data-pane]')].filter(e => !e.hidden).map(e => e.dataset.pane).join(','))
+// runs in the page: where the card's text can be read, leaving out the part its fade hides, and where the × is
+const readable = () => { const x = document.getElementById('close').getBoundingClientRect(), s = document.querySelector('.card-scroll'), c = s.getBoundingClientRect()
+  const px = (v) => { const e = document.createElement('i'); e.style.cssText = `position:absolute;height:${v}`; s.append(e); const h = e.getBoundingClientRect().height; e.remove(); return h }
+  const own = getComputedStyle(s), top = own.getPropertyValue('--top') ? px('var(--top)') : 0, bot = own.getPropertyValue('--bot') ? px('var(--bot)') : 0
+  return { x: Math.round(x.bottom), xLeft: Math.round(x.left), right: Math.round(c.right - parseFloat(own.paddingRight)), text: Math.round(c.top + top), bottom: Math.round(c.bottom - bot) } }
 async function drag(page, pts, steps = 6) { await page.mouse.move(...pts[0]); await page.mouse.down(); for (const q of pts.slice(1)) await page.mouse.move(...q, { steps }); await page.mouse.up() }
 const circle = (cx, cy, r, n = 24) => Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)])
 
@@ -169,7 +174,7 @@ const checks = {
         const { ctx, page } = await open(b, base + '/' + v, opt); await page.waitForTimeout(700)
         got[v || 'home'] = await boxes(page)
         if (v) { // card text scrolls below the ×, never under it (PR 6)
-          const o = await page.evaluate(() => { const x = document.getElementById('close').getBoundingClientRect(), c = document.querySelector('.card-scroll').getBoundingClientRect(); return { x: Math.round(x.bottom), text: Math.round(c.top) } })
+          const o = await page.evaluate(readable)
           if (o.text < o.x) xs.push(`${label} ${v}: text area starts at ${o.text}px, × ends at ${o.x}px`)
         }
         await page.screenshot({ path: path.join(OUT, `${label}-${(v || 'home').replace(/\/$/, '').replace('/', '-')}.png`) }); await ctx.close()
@@ -182,6 +187,97 @@ const checks = {
       const o = await page.evaluate(() => { const p = document.querySelector('.tl p'), r = p.getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect(); return { shown: p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.height > 0, text: Math.round(r.right), card: Math.round(c.left) } })
       ok('frame (1024 px): the line under the name stays beside an open project', o.shown && o.text < o.card, JSON.stringify(o)); await page.screenshot({ path: '/tmp/r1024.png' }); await ctx.close() }
     ok('frame: card text starts below the × on desktop and phone', !xs.length, xs.join('; '))
+  },
+
+  async small(b, base) {
+    // his rules of 2027-01-01, 10:52 to 11:07 UTC: small screens use the height for text, with no card, and the art scrolls away when stacked.
+    // The three sizes are his folding phone's pages in Safari: outer display upright, inner display, outer display on its side
+    const probe = async (page) => page.evaluate(readable)
+    await Promise.all([['outer', 382, 580, 440], ['inner', 864, 583, 500], ['sideways', 595, 368, 340]].map(async ([label, width, height, need]) => {
+      const got = {}, clash = [], opt = { viewport: { width, height }, isMobile: true, hasTouch: true }; let least = 1e4
+      for (const v of ['', 'research/', 'publications/', 'projects/endeavor/']) {
+        const { ctx, page } = await open(b, base + '/' + v, opt); await page.clock.runFor(1500); await page.waitForTimeout(700)
+        got[v || 'home'] = await boxes(page)
+        if (v) {
+          const o = await probe(page); if (!v.includes('/endeavor')) least = Math.min(least, o.bottom - o.text)
+          if (o.text < o.x && o.right > o.xLeft) clash.push(`${v}: text under the ×`)
+          clash.push(...await page.evaluate(({ text, bottom }) => { const vis = e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }), c = document.querySelector('.card-scroll').getBoundingClientRect()
+            return [...document.querySelectorAll('.corner a, .corner p, .clock')].filter(vis).filter(e => { const r = e.getBoundingClientRect(); return r.width && r.left < c.right && r.right > c.left && r.top < bottom - 8 && r.bottom > text + 12 }).map(e => `${location.pathname}: text runs over "${e.textContent.slice(0, 20)}"`) }, o))
+        }
+        await page.screenshot({ path: path.join(OUT, `small-${label}-${(v || 'home').replace(/\/$/, '').replace('/', '-')}.png`) }); await ctx.close()
+      }
+      const moved = Object.entries(got).flatMap(([v, g]) => Object.keys(g).filter(k => JSON.stringify(g[k]) !== JSON.stringify(got.home[k])).map(k => `${k} on ${v}: ${JSON.stringify([got.home[k], g[k]])}`))
+      ok(`small (${label}, ${width}x${height}): name, menu and links stay put across views`, !moved.length, moved.join('; '))
+      ok(`small (${label}): at least ${need} px of height shows text, and nothing overlaps it`, least >= need && !clash.length, `${Math.round(least)} px; ${clash.join('; ')}`)
+    }))
+    // stacked: the art leaves with the text, and comes back gliding, with no jump, when the page is closed or changed
+    const c2 = await b.newContext({ viewport: { width: 382, height: 580 }, colorScheme: 'dark' }), p = await c2.newPage(), errors = []; p.on('pageerror', e => errors.push(e.message))
+    await p.addInitScript(() => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(q) { super(q); window.theArt = this } } } })
+      window.artY = () => theArt.CY + document.getElementById('art').getBoundingClientRect().top })
+    await p.clock.install({ time: 12 * 7919 }); await p.clock.pauseAt(12 * 7919 + 1); await p.goto(base + '/research/'); await p.clock.runFor(3000) // paused, so a step is the same size on a slow machine
+    const at = () => p.evaluate(() => ({ y: artY(), title: document.querySelector('#h-research').getBoundingClientRect().top }))
+    const to = (y) => p.evaluate(y => new Promise(r => { const s = document.querySelector('.card-scroll'); s.addEventListener('scroll', () => setTimeout(r), { once: true }); s.scrollTop = y }), y)
+    const scrollTo = async (y) => { const done = to(y); for (let i = 0; i < 6; i++) { await p.waitForTimeout(40); await p.clock.runFor(20) } await done }
+    const a0 = await at(); await scrollTo(100); const a1 = await at(); await scrollTo(400); const a2 = await at()
+    ok('small (outer): the art moves up exactly with the text, and out of view', Math.abs((a0.y - a1.y) - (a0.title - a1.title)) < 1 && Math.abs(a0.y - a1.y - 100) < 1 && a2.y < -80, `art ${[a0.y, a1.y, a2.y].map(Math.round).join(' -> ')}`)
+    const track = async (sel) => { const ys = [await p.evaluate(() => artY())]; await p.click(sel); await p.waitForTimeout(100); ys.push(await p.evaluate(() => artY())); for (let i = 0; i < 60; i++) { await p.clock.runFor(50); ys.push(await p.evaluate(() => artY())) } return ys }
+    const jump = (ys) => Math.max(...ys.slice(1).map((y, i) => Math.abs(y - ys[i])))
+    const sw = await track('.menu a[data-go=publications]')
+    await scrollTo(400); const cl = await track('#close')
+    ok('small (outer): changing or closing a scrolled page glides the art back, with no jump', jump(sw) < 140 && Math.abs(sw.at(-1) - a0.y) < 2 && jump(cl) < 190 && cl.at(-1) > 200, `largest 50 ms step ${Math.round(jump(sw))} and ${Math.round(jump(cl))} px`)
+    // folding and turning with a scrolled page open: the art must end where a fresh load at that size puts it
+    await p.click('.menu a[data-go=research]'); await p.clock.runFor(3000); await scrollTo(200); const off = []
+    for (const [w, h] of [[864, 583], [595, 368], [382, 580], [1280, 800]]) {
+      await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.clock.runFor(4000)
+      const now = await p.evaluate(() => ({ x: theArt.CX, y: artY(), r: theArt.R, s: (document.querySelector('.card-scroll').scrollTop) }))
+      const q = await c2.newPage(); await q.addInitScript(() => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(z) { super(z); window.theArt = this } } } }) })
+      await q.setViewportSize({ width: w, height: h }); await q.clock.install({ time: 12 * 7919 }); await q.goto(base + '/research/'); await q.clock.runFor(4000)
+      const fresh = await q.evaluate(() => ({ x: theArt.CX, y: theArt.CY, r: theArt.R })); await q.close()
+      if (Math.abs(now.x - fresh.x) + Math.abs(now.y + (w === 382 ? now.s : 0) - fresh.y) + Math.abs(now.r - fresh.r) > 4) off.push(`${w}x${h}: ${JSON.stringify(now)} vs ${JSON.stringify(fresh)}`)
+    }
+    ok('small: folding or turning with a scrolled page open puts the art where it belongs', !off.length && !errors.length, [...off, ...errors].join('; '))
+    // above about 867 px a project is wider than the list, so the art has to move when one is opened or closed
+    await p.setViewportSize({ width: 1023, height: 640 }); const spot = () => p.evaluate(() => [theArt.CX, artY(), theArt.R].map(Math.round).join())
+    const load = async (v) => { await p.goto(base + v); await p.clock.runFor(4000); return spot() }, list = await load('/projects/'), entry = await load('/projects/endeavor/')
+    await load('/projects/'); await p.click('.row[href="/projects/endeavor/"]'); await p.waitForTimeout(100); await p.clock.runFor(4000); const opened = await spot()
+    await p.click('.up:not([hidden])'); await p.waitForTimeout(100); await p.clock.runFor(4000); const closed = await spot()
+    ok('small (1023x640): opening a project from the list, and going back, puts the art where a fresh load does', opened === entry && closed === list && list !== entry, `project ${opened} vs ${entry}, list ${closed} vs ${list}`)
+    // the page being left must hold still while it fades out
+    const held = []
+    for (const [w, h] of [[864, 583], [595, 368], [382, 580]]) { await p.setViewportSize({ width: w, height: h }); await load('/projects/')
+      for (const sel of ['.row[href="/projects/endeavor/"]', '.up:not([hidden])']) { const d = await p.evaluate(async (sel) => {
+        const top = (q) => document.querySelector(q).getBoundingClientRect().top, was = top('[data-pane]:not([hidden]) h1'), shown = new Promise(r => new MutationObserver((m, o) => { if (document.querySelector('.ghost h1')) { o.disconnect(); r() } }).observe(document.getElementById('card'), { childList: true }))
+        document.querySelector(sel).click(); await shown; return top('.ghost h1') - was }, sel); if (Math.abs(d) > 0.5) held.push(`${w}x${h} ${sel}: moves ${d} px`); await p.waitForTimeout(600) } }
+    ok('small: the page being left holds still while it fades out', !held.length, held.join('; '))
+    // the browser scrolls the art itself, so it can't lag behind the text: with the page's own script held, it still moves
+    await p.setViewportSize({ width: 382, height: 580 }); await load('/projects/endeavor/')
+    const rides = await p.evaluate(() => { const c = document.getElementById('art'), s = document.querySelector('.card-scroll'), a = c.getBoundingClientRect().top; s.scrollTop = 90; const d = a - c.getBoundingClientRect().top; s.scrollTop = 0; return d })
+    ok('small (outer): the browser scrolls the art with the text, without waiting for the script', rides === 90, `${rides} of 90 px`)
+    // frosted bars: the name row and the menu stay readable with the art or text under them, in both looks (4.5:1, the WCAG limit for small text)
+    const low = []; for (const look of ['dark', 'light']) { await p.emulateMedia({ colorScheme: look }); await load('/projects/endeavor/')
+      for (const y of [30, 60, 90, 130]) { await scrollTo(y); await p.waitForTimeout(300)
+        for (const sel of ['.tl .name', '.up:not([hidden])', '.menu a[data-go=research]']) {
+          const [box, ink] = await p.evaluate(sel => { const e = document.querySelector(sel), q = document.createRange(); q.selectNodeContents(e); const b = q.getBoundingClientRect(), ink = getComputedStyle(e).color; e.style.color = 'transparent'; return [{ x: b.x, y: b.y, width: b.width, height: b.height }, ink] }, sel)
+          const png = await p.screenshot({ clip: box }); const worst = await p.evaluate(async ([src, ink, sel]) => { document.querySelector(sel).style.color = ''
+            const lum = (v) => { const f = v.map(c => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2] }, t = lum(ink.match(/[\d.]+/g).slice(0, 3).map(Number))
+            const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0)
+            const d = g.getImageData(0, 0, c.width, c.height).data; let m = 99; for (let k = 0; k < d.length; k += 4) { const l = lum([d[k], d[k + 1], d[k + 2]]); m = Math.min(m, (Math.max(l, t) + 0.05) / (Math.min(l, t) + 0.05)) } return m }, ['data:image/png;base64,' + png.toString('base64'), ink, sel])
+          low.push([+worst.toFixed(1), `${look} ${sel} at ${y}`]) } } }
+    low.sort((a, b) => a[0] - b[0]); ok('small (outer): the name, "All projects" and the menu stay readable over what scrolls under them', low[0][0] >= 4.5, `lowest contrast ${low[0].join(', ')}`)
+    const glass = await p.evaluate(() => { const c = document.getElementById('card'); return [getComputedStyle(c, '::before').backdropFilter, getComputedStyle(c, '::after').backdropFilter, getComputedStyle(c).backdropFilter] })
+    ok('small (outer): both bars blur what is under them, and the page itself has no glass', glass.join() === 'blur(14px),blur(14px),none', glass.join(', '))
+    // the home bar's space is part of the bottom margin, not added to it (his note of 11:51 UTC). 27 px is what his inner display reports
+    const cdp = await c2.newCDPSession(p), edge = []; await p.setViewportSize({ width: 528, height: 782 })
+    for (const bottom of [0, 27, 34]) for (const v of ['/', '/projects/']) { await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom } }); await load(v)
+      edge.push(await p.evaluate(() => { const at = (q) => { const r = document.createRange(); r.selectNodeContents(document.querySelector(q)); return r.getBoundingClientRect() }; return [at('.name').top, innerHeight - at('.menu a').bottom].map(Math.round) })) }
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} })
+    ok('small (528x782): the top and bottom margins are even, with or without a home bar', edge.every(([t, b]) => Math.abs(t - b) <= 10 && b >= 16), edge.map(e => e.join('/')).join(', '))
+    // opening from home: by the time the text has faded in, the art is out of its place (his screenshot of 11:48 UTC shows them overlapping)
+    await p.emulateMedia({ colorScheme: 'dark' }); const near = []
+    for (const [w, h] of [[382, 580], [604, 700]]) { await p.setViewportSize({ width: w, height: h }); await load('/'); await p.evaluate(() => document.querySelector('.menu a[data-go=projects]').click())
+      for (let t = 0; t < 430; t += 10) await p.clock.runFor(10)
+      near.push(await p.evaluate(() => Math.round(document.querySelector('#h-projects').getBoundingClientRect().top - artY() - theArt.R * 1.08))) }
+    ok('small: opening a page moves the art off the text before the text has faded in', Math.min(...near) > -25, `gap to the title ${near.join(' and ')} px after 0.43 s`); await c2.close()
   },
 
   async placement(b, base) {

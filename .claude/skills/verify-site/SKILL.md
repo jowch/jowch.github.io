@@ -8,7 +8,7 @@ description: How to prove that jowch.github.io (Jonathan Chen's Astro personal s
 The site is static Astro, deployed to GitHub Pages from `main` by `.github/workflows/pages.yml`.
 Every page is one screen (`src/layouts/Shell.astro`): generative line art (`public/lineart.js`) fills
 the window, the frame sits in the four corners, and everything except home opens on a glass card at its
-own URL. The card widens to read one project or post. Projects are `src/content/projects/*.md`, posts are
+own URL. The card widens to read one project or post. On small screens there is no card: the text sits straight on the background. Projects are `src/content/projects/*.md`, posts are
 `src/content/posts/*.md`, and Writing joins the menu once there is a post. The 404 page uses the same
 shell. Only the hidden CV page still uses the older layout (`src/layouts/Base.astro`).
 
@@ -29,7 +29,7 @@ node .claude/skills/verify-site/scripts/check-site.cjs --only drawing,timing   #
 
 It serves `dist/` the way GitHub Pages does and drives Chromium with a faked page clock, so every
 timing below is exact art time. Groups: `content`, `notFound`, `navigation`, `frame`, `alive`, `timing`,
-`placement`, `drawing`, `touch`, `reducedMotion`, `renderer`, `fold`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `renderer`, `fold`, `airy` and `theme`, which cover both looks. The file and link checks always run.
+`placement`, `small`, `drawing`, `touch`, `reducedMotion`, `renderer`, `fold`, `airy`, `theme`, `projects`, `type`. Every check runs with the device set to dark except `renderer`, `fold`, `airy` and `theme`, which cover both looks. The file and link checks always run.
 Screenshots go to `/tmp/site-check/` (`--out` to change). Use `--dist <dir>` to check another build.
 
 Then open the screenshots (see "Look at it"). A passing script does not prove the site looks right.
@@ -44,8 +44,9 @@ Each rule below is something Jonathan asked for. The script tests the rule, not 
 | Content | Publications lists every entry in `pubs.yml` that has a title and authors, newest first, with Jonathan's name highlighted in each author list. Research shows every area in `src/data/research.yml`, and every DOI it cites is in `pubs.yml`. | `pubs.yml` itself. To check an entry's metadata, open `https://doi.org/<doi>`. |
 | Not found | An unknown address returns HTTP 404 with the site's shell: the frame, the art, and a "Not found" card. No script errors. | GitHub Pages serves `404.html` for unknown paths. The script's server does the same. |
 | Navigation | A menu item opens the card at its own URL with the right title, and marks itself with `aria-current="page"`. Clicking the open item again, ×, or Esc closes it and returns to `/`. Closing a card opened from home steps back to that home history entry, so Back never reopens a closed card (Forward does). Switching from one card to the other replaces the history entry. After loading `/research/` directly and closing, Back reopens it. No script errors. | His choice of the "Corners" layout (2027-01-01). |
-| Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research, Publications, Projects and one open project, on desktop (1280×800) and phone (iPhone 13). | His rule: "page and social links should stay put between views". |
+| Fixed frame | Name (top left), menu (top right), links (bottom left) and clock (bottom right, desktop only) have identical boxes on home, Research, Publications, Projects and one open project, on desktop (1280×800) and phone (iPhone 13). On an upright phone the links show on home only, by his choice of 11:07 UTC. | His rule: "page and social links should stay put between views". |
 | Card text and × | On Research and Publications, desktop and phone, the card's scrolling text area starts below the ×, so text never scrolls under it. | His report on 2027-01-01 that text scrolled under the close button. |
+| Small screens | No card. At the three page sizes of his folding phone, the text gets at least 440 px of height on the outer display (382×580), 500 on the inner (864×583) and 340 on the outer turned sideways (595×368), and runs over nothing. On an upright phone the art scrolls away with the text and glides back when the page closes. On wide, short screens the menu sits above the links, bottom left, with no clock. Folding, turning or opening a project from the list puts the art where a fresh load would. The browser scrolls the art itself, so it never trails the text. Frosted bars behind the name and the menu blur what scrolls under them, and the words on them keep a contrast of 4.5:1. A page's text fades in only once the art is out of its way. The top and bottom margins are even, with or without a home bar. The page being left holds still while it fades. | His report on 2027-01-01 at 10:52 UTC that the card was cramped (it showed 242, 325 and 30 px), and his pick of "No card, art scrolls away" at 11:07 UTC. At 11:48 UTC he found the scrolling art jittery and asked for frosted bars, and at 11:51 UTC he noticed the uneven margins. |
 | Art placement | Opening a card moves the art into the free space beside it, and closing brings it back to the centre. This holds with reduced motion too, where the art jumps instead of gliding. | His rule: keep the creature roomy, never cramped by the card. |
 | Art is alive | The canvas shows lines that stand out from the background (1% to 50% of pixels) and changes from second to second. It starts breathing as soon as the page loads, and its outline has grown by over 1% at 2.5 s. | His note of 2027-01-01, 09:02 UTC, that the first breath came too slowly. For the rest, none. Look at the screenshots. |
 | Renderer | The art is drawn with WebGL 2, all lines in one draw call. The 2D canvas fallback (no WebGL, Lockdown Mode, an emulated chip, shaders that fail to build) gives the same picture in both looks, and the art comes back after the graphics context is lost. | His phone dropped to 40 fps on 2027-01-01 at 09:25 UTC, when the art took hundreds of 2D strokes a frame. Frame rate itself needs a real phone: open `/?fps`. |
@@ -80,6 +81,7 @@ What to open, from `/tmp/site-check/` (all of them are also in `proof-sheet.png`
 
 - `desktop-home.png`, `phone-home.png`: dark background, fine airy lines centred, the four corners readable and never covered.
 - `desktop-research.png`, `desktop-publications.png`, and the `phone-` versions: the card sits inside the corner text and does not cover it. The art moves into the free space and still has room.
+- `small-outer-*.png`, `small-inner-*.png`, `small-sideways-*.png`: no card, text clear of the name, the menu and the ×, and the art with room around it.
 - `desktop-drawing-circle.png` shows a ring. `desktop-drawing-smiley.png` shows two eyes and a mouth as separate marks.
 - `reduced-motion-drawing.png`: the drawn circle as a ring, drawn in one step.
 - `light-home.png`, `light-research.png`: the light look. Porcelain background, coloured lines that stay fine and airy, and cobalt for the current menu item.
@@ -120,6 +122,7 @@ On a pull request, the PR body says in words what you checked, on which commit, 
 
 ## Things that give a wrong answer that looks right
 
+- Headless Chromium draws `backdrop-filter: blur()` wrong near the bottom and right edges, also on a plain test page: sharp text shows through faintly there. Judge the frosted bars on a real phone.
 - The art's time is not wall time. Each frame adds at most 40 ms, so a slow headless browser runs the art slower than the clock, and a real-time recording shows the 9 s change late. Check timing with the faked clock (`page.clock`), as the script does, not with `waitForTimeout`.
 - The seed comes from `Date.now()`, so shapes differ from run to run. Never compare screenshots pixel by pixel.
 - The art pauses when the tab is hidden (`visibilitychange`) and freezes under reduced motion. A frozen canvas in a background tab is not a bug.
