@@ -194,7 +194,6 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         // Any other phone stacks them, and the art scrolls away with the page. Keep both in step with the styles below
         const beside = matchMedia('(min-width: 560px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape)')
         const stacked = () => phone() && !beside.matches
-        const scrolledBy = () => Math.min(scroll.scrollTop, 320) // by then the art is well out of view
         // the art is smaller on a phone, so it has fewer lines there
         const detail = () => phone() ? { lines: 36, points: 180 } : { lines: 80, points: 360 }
         // where the art sits: centred at home; beside the card (desktop) or above the text (phone) otherwise
@@ -205,7 +204,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (beside.matches && (phone() || H < 480)) return fit({ CX: W * 0.73, CY: H / 2, R: H * 0.36 }, H)
             return fit({ CX: W / 2, CY: H / 2 - (stacked() ? 10 : 0), R: Math.min(W, H) * (stacked() ? 0.4 : 0.35) }, H)
           }
-          if (stacked()) return { CX: W * 0.68, CY: 131 - scrolledBy(), R: 70 }
+          if (stacked()) return { CX: W * 0.68, CY: 109 + parseFloat(getComputedStyle(document.querySelector('.tl')).top), R: 70 }
           // keep in step with the card's widths in the styles below. They are worked out here, not measured, because the card may still be changing width
           const reading = view.includes('/'), width = reading ? Math.max(W * 0.46, Math.min(760, W - 468)) : Math.min(560, W * 0.46)
           if (beside.matches) {
@@ -228,7 +227,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           }
           return g
         }
-        let view = body.dataset.view, goal = place(view), seen = 0, moveArt = () => {}
+        let view = body.dataset.view, goal = place(view), moveArt = () => {}, house = (top) => { if (top) scroll.scrollTop = 0 }
         // the art's colours for each look. Light: cobalt lines that turn magenta, orange, green or rose across the shape, painted over each other so crossings stay clean
         const looks = {
           dark: { BG: '#0b0c0d', palettes: undefined, blend: undefined, alpha: undefined },
@@ -247,28 +246,32 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             for (const k of ['step', 'draw']) { const o = art[k].bind(art); art[k] = (...a) => { const s = performance.now(), r = o(...a); ms += performance.now() - s; if (k === 'draw') n++; return r } }
             setInterval(() => { const t = performance.now(); box.textContent = Math.round(n * 1000 / (t - t0)) + ' fps · script ' + (n ? (ms / n).toFixed(1) : '0') + ' ms/frame'; n = 0; ms = 0; t0 = t }, 1000)
           }
+          // Stacked, the canvas sits inside the scrolling page, so the browser scrolls the art and the text as one. Moving the art from a
+          // scroll event instead draws it a frame late, which looked jittery on a phone. Everywhere else the canvas sits behind the card.
+          // Changing places keeps the art where it is on the screen. Resetting the scroll position belongs here for the same reason
+          const lead = {}
+          house = (top) => {
+            const to = stacked() && view !== 'home' ? scroll : stage, at = () => cv.getBoundingClientRect().top, was = at()
+            if (cv.parentNode !== to) to.prepend(cv)
+            if (top) scroll.scrollTop = 0
+            const d = was - at(); if (d) { art.CY += d; lead.CY += d; art.draw() }
+          }
           let last = 0, gliding = false
           const glide = (ts) => {
             const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts
-            const k = 1 - Math.exp(-dt * 2.6); let far = false
-            for (const key of ['CX', 'CY', 'R']) { art[key] += (goal[key] - art[key]) * k; if (Math.abs(goal[key] - art[key]) > 0.5) far = true }
+            // stacked, the art has to clear the text's place quickly: it eases in and out, and arrives in about half a second
+            const quick = stacked(), k = 1 - Math.exp(-dt * (quick ? 11 : 2.6)); let far = false
+            for (const key of ['CX', 'CY', 'R']) { lead[key] = quick ? lead[key] + (goal[key] - lead[key]) * k : goal[key]; art[key] += (lead[key] - art[key]) * k; if (Math.abs(goal[key] - art[key]) > 0.5) far = true }
             if (!art.running()) art.draw()
             if (far) requestAnimationFrame(glide); else { Object.assign(art, goal); art.draw(); gliding = false; last = 0 }
           }
           // moves the art to its place for the current view: glides, or jumps when reduced motion is on
           moveArt = () => {
             if (art.still()) { Object.assign(art, goal); art.draw(); return }
-            if (!gliding) { gliding = true; requestAnimationFrame(glide) }
+            if (!gliding) { gliding = true; Object.assign(lead, { CX: art.CX, CY: art.CY, R: art.R }); requestAnimationFrame(glide) }
           }
-          moveArt()
-          addEventListener('resize', () => { const d = detail(); art.density(d.lines, d.points); art.resize(innerWidth, innerHeight); goal = place(view); moveArt() })
-          // stacked, the art moves with the text, as if it were at the top of the page
-          seen = scrolledBy()
-          scroll.addEventListener('scroll', () => {
-            const now = scrolledBy(), d = now - seen; seen = now
-            if (!d || !stacked() || view === 'home') return
-            goal = place(view); art.CY -= d; if (!art.running()) art.draw()
-          }, { passive: true })
+          house(); moveArt()
+          addEventListener('resize', () => { const d = detail(); art.density(d.lines, d.points); art.resize(innerWidth, innerHeight); house(); goal = place(view); moveArt() })
           // switching looks: the background swaps and the lines glide to the new colours (the engine eases colours toward the shape's palette)
           addEventListener('themechange', () => {
             const l = look(); Object.assign(art.props, { palettes: l.palettes, blend: l.blend, alpha: l.alpha }); art.BG = l.BG
@@ -281,6 +284,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         // each history entry keeps its view, how many steps it is from the home entry it was opened from
         // (0 if it wasn't), and whether its list is the entry just before it
         const enter = (v, how, steps = 0, fromList = false) => history[how]({ v, steps, fromList }, '', how === 'pushState' ? path(v) : v === 'notfound' ? undefined : path(v))
+        // which edges of the page have something scrolled past them, for the frosted bars on small screens
+        const edges = () => { card.toggleAttribute('data-above', scroll.scrollTop > 4); card.toggleAttribute('data-below', scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 30) }
+        scroll.addEventListener('scroll', edges, { passive: true }); addEventListener('resize', edges); edges()
         // leaves a copy of something that is about to go, which fades out in its place. It starts as bright as the original is
         // now: on a quick second click that may still be fading in, or not visible yet, and then there is nothing to copy
         const leave = (el, copy) => {
@@ -304,8 +310,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           if (v !== view) leavePane()
           // the card's width animates only when the view changes, not when the window is resized
           card.classList.add('sizing'); clearTimeout(sizing); sizing = setTimeout(() => card.classList.remove('sizing'), 650)
-          if (v !== 'home') scroll.scrollTop = seen = 0 // the art then glides back to the top instead of jumping
-          const from = view; view = v; body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
+          const from = view; view = v; house(v !== 'home'); card.classList.toggle('opening', from === 'home'); body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
           const section = v.split('/')[0]
           card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
           if (v === 'home') card.removeAttribute('aria-labelledby'); else card.setAttribute('aria-labelledby', 'h-' + v.replace('/', '-'))
@@ -314,7 +319,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             const on = v.startsWith(a.dataset.up + '/'); if (!on && !a.hidden) leave(a, (e) => { const c = e.cloneNode(true); c.removeAttribute('data-up'); return c }); reveal(a, on)
           })
           document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.dataset.go === section ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'))
-          document.title = titles[v]
+          document.title = titles[v]; edges()
           if (v !== 'home' && focus) scroll.focus({ preventScroll: true })
           // closing with the keyboard puts focus back on the menu item for the card that was open
           if (v === 'home' && card.contains(document.activeElement)) (document.querySelector(`.menu a[data-go="${from.split('/')[0]}"]`) || document.querySelector('.name')).focus({ preventScroll: true })
@@ -419,18 +424,22 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
          The first two blocks below split small screens in two; the script uses the same split */
       @media (max-width: 559px), (max-width: 719px) and (orientation: portrait), (max-width: 719px) and (min-height: 641px) {
         /* stacked: the text runs between the name and the menu, and the art above it scrolls away with it */
-        :root { --m: 22px; --list: 100%; --read: 100%; --wide: 100%; --col: 100%; --top: calc(54px + env(safe-area-inset-top)); --bot: calc(54px + env(safe-area-inset-bottom)) }
+        :root { --m: 22px; --list: 100%; --read: 100%; --wide: 100%; --col: 100%; --top: calc(54px + env(safe-area-inset-top)); --low: max(16px, env(safe-area-inset-bottom) - 8px); --bot: calc(38px + var(--low)) } /* --low: the home bar's space counts as part of the bottom margin, not on top of it */
         .tl { width: auto; top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { max-width: 300px }
-        .tr { top: auto; right: auto; left: var(--m); bottom: calc(16px + env(safe-area-inset-bottom)); gap: 26px }
-        .bl { bottom: calc(60px + env(safe-area-inset-bottom)); gap: 16px; transition: opacity .3s }
+        .tr { top: auto; right: auto; left: var(--m); bottom: var(--low); gap: 26px }
+        .bl { bottom: calc(44px + var(--low)); gap: 16px; transition: opacity .3s }
         /* the social links are on home only, so the text can use their row */
         body:not([data-view='home']) :is(.tl p, .bl) { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s }
         .card { inset: 0 }
-        /* the art fades out below the name row as it scrolls away, like the text, so it never runs behind the name or "All projects" */
-        .stage::after { content: ''; position: absolute; inset: 0 0 auto; height: calc(56px + env(safe-area-inset-top)); background: linear-gradient(var(--bg) calc(100% - 12px), transparent); pointer-events: none }
-        body[data-view='home'] .card { transform: translateY(40px) }
-        .card-scroll { --fade: linear-gradient(transparent var(--top), #000 calc(var(--top) + 20px), #000 calc(100% - var(--bot) - 24px), transparent calc(100% - var(--bot)));
-          top: 0; padding: 212px 22px calc(var(--bot) + 24px); scroll-padding: 80px }
+        /* the art is part of the page here, so only the text and the close button fade in, once the art has moved out of their way */
+        body:not([data-view='home']) .card { transition: none } body[data-view='home'] .card { transform: none }
+        .card-scroll #art { z-index: -1 } .card.opening :is(.in, .x) { animation: arrive .3s ease .28s both }
+        /* frosted bars behind the name and the menu, there only while something is under them */
+        .card::before, .card::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; background: var(--card); backdrop-filter: blur(14px); pointer-events: none; opacity: 0; transition: opacity .2s }
+        .card::before { top: 0; height: var(--top); border-bottom: 1px solid var(--card-edge) } .card::after { bottom: 0; height: var(--bot); border-top: 1px solid var(--card-edge) }
+        .card[data-above]::before, .card[data-below]::after { opacity: 1 }
+        .x, .up { z-index: 2; color: var(--ink-2) } /* brighter than on the plain background, to read over the glass */
+        .card-scroll { --fade: none; top: 0; padding: calc(212px + env(safe-area-inset-top)) 22px calc(var(--bot) + 24px); scroll-padding: 80px }
         .x { top: calc(14px + env(safe-area-inset-top)); right: 11px } .up { left: auto; right: 62px; top: calc(14px + env(safe-area-inset-top)) }
       }
       @media (min-width: 560px) and (max-width: 1023px) and (max-height: 640px) and (orientation: landscape) {
@@ -460,7 +469,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         .card-scroll { scrollbar-width: none; -webkit-mask-image: var(--fade); mask-image: var(--fade) }
         .reading article { margin-right: 0 } .reading figure { margin-inline: 0 }
       }
-      @media (prefers-reduced-motion: reduce) { .card { transition: none } .in { animation: none } }
+      /* Safari before 18. On its own, because the CSS minifier keeps only one of the two spellings when they stand together */
+      @supports not (backdrop-filter: blur(1px)) { .card::before, .card::after { -webkit-backdrop-filter: blur(14px) } }
+      @media (prefers-reduced-motion: reduce) { .card { transition: none } .in, .card.opening :is(.in, .x) { animation: none } }
     </style>
   </body>
 </html>
