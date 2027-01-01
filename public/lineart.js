@@ -235,8 +235,10 @@ class LineArt extends Shim {
     if (!snap && (this.roomN = (this.roomN || 0) + 1) % (calm ? 4 : 2)) return;
     const dt = this.t - (this.roomT ?? this.t), ease = snap ? 1 : 1 - Math.exp(-dt * 10); this.roomT = this.t;
     const k = this.R / 6, half = Math.ceil(1.4 * k + 40), G = 2 * half + 2, top = G - 1.001, width = 0.8 * k / 6;
-    // light lines are painted over each other, not added up, so they can sit closer before they fill in
-    const room = this.props.blend === 'source-over' ? 1.2 : 0.85;
+    // halfway by choice: a dense centre keeps a soft glow, but you can still follow single lines through it.
+    // Light lines are painted over each other, not added up, so they can sit closer before they fill in.
+    // Small art (beside an open card on a phone) has fewer pixels between its lines, so it gets less room
+    const room = (this.props.blend === 'source-over' ? 2 : 1.2) * Math.min(1, this.R / 130);
     if (!this.ink || this.ink.length < G * G) this.ink = new Float32Array(G * G); else this.ink.fill(0);
     const ink = this.ink, fade = this.fade;
     for (let j = 0; j < N; j++) {
@@ -252,7 +254,7 @@ class LineArt extends Shim {
       for (let i = 0; i < M; i++) {
         const gx = Math.min(top, Math.max(0, p[2*i] * k + half)), gy = Math.min(top, Math.max(0, p[2*i+1] * k + half)), ix = gx | 0, iy = gy | 0, fx = gx - ix, fy = gy - iy, q = iy * G + ix;
         const d = (ink[q] * (1 - fx) + ink[q+1] * fx) * (1 - fy) + (ink[q+G] * (1 - fx) + ink[q+G+1] * fx) * fy;
-        let v = 1; if (d > room) { const h = Math.sqrt(room / d); v = h * Math.sqrt(h); v += (1 - v) * keep; }
+        let v = 1; if (d > room) { v = Math.pow(room / d, 0.55); v += (1 - v) * keep; }
         fade[o + i] += (v - fade[o + i]) * ease;
       }
     }
