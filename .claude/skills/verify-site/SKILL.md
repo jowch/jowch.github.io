@@ -110,6 +110,7 @@ Proof for a PR goes in its **Artifacts** tab (GitHub's pull request artifacts, i
 
   This publishes "verify-site proof" as one static HTML page: your verdict, the check table, and the proof sheet and contact sheet inlined as JPEGs. It uses only `gh api`, so it works in agent sessions that can't reach GitHub's upload host. It can't carry the video, because the agent proxy refuses request bodies over about 1 MB. The proxy also refuses any `<script>`, since artifacts must be static. Publishing under the same name replaces your earlier version. Names may hold only letters, digits, spaces, periods, hyphens and underscores, so no parentheses.
 - **The reviewer** repeats the look judgement on their own run, and puts it in the review or publishes it with `--name "look verdict review"`.
+- From an agent session you can't open CI's attachments, or the workflow's uploaded files: the proxy blocks `github.com/user-attachments` and the storage host. So judge the look on your own run of the same commit, and say that you did.
 - The tab lists only artifacts tied to the PR's current head commit, or to no commit. After a new push, publish again, or the old artifact drops out of the default view. `proof-report.cjs --publish` ties the artifact to the head and warns if the checked commit is a different one.
 
 Outside a PR, copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them to your reply. Jonathan may look, but the verdict is yours and the reviewer's.
