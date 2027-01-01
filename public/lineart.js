@@ -137,7 +137,8 @@ class LineArt extends Shim {
   start(){
     if (this.cv === this.boundCv) return;
     this.boundCv = this.cv;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // draw at the screen's full pixel density (3x on recent iPhones), so the lines are as sharp as the text
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
     this.cv.width = this.W * dpr; this.cv.height = this.H * dpr; this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr);
     if (!this.mq) {
       this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -304,7 +305,7 @@ class LineArt extends Shim {
     return this;
   }
   resize(W, H){
-    this.W = W; this.H = H; const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.W = W; this.H = H; const dpr = Math.min(3, window.devicePixelRatio || 1);
     this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px';
     this.cv.width = W * dpr; this.cv.height = H * dpr; this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr);
     this.draw();
