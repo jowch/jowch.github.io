@@ -1,0 +1,211 @@
+---
+// One-screen layout: the line art fills the window, the frame (name, menu, links, clock) never moves,
+// and Research and Publications open in a glass card. Every view is rendered on every page,
+// so switching views is instant and each still has its own address.
+import '@fontsource-variable/geist'
+import '@fontsource-variable/geist-mono'
+import { readFile } from 'node:fs/promises'
+import { parse } from 'yaml'
+import { marked } from 'marked'
+import { loadPubs, ME, type Pub } from '../lib/pubs'
+
+interface Props { view: 'home' | 'research' | 'publications'; title?: string }
+const { view, title } = Astro.props
+const SITE = 'Jonathan Chen'
+const fullTitle = title ? `${title} · ${SITE}` : SITE
+const description = 'Jonathan Chen: PhD student at UCLA studying innate immunity and early bacterial surface sensing, and building tools for reproducible, interactive science.'
+
+const pubs = await loadPubs()
+const byDoi = new Map(pubs.filter(p => p.doi).map(p => [p.doi, p]))
+const research = parse(await readFile('src/data/research.yml', 'utf8')) as { title: string; summary: string; papers?: string[] }[]
+
+const links = [
+  { href: 'mailto:jwhc@ucla.edu', label: 'Email' },
+  { href: 'https://github.com/jowch', label: 'GitHub' },
+  { href: 'https://orcid.org/0000-0001-5283-243X', label: 'ORCID' },
+  { href: 'https://www.linkedin.com/in/jowch/', label: 'LinkedIn' },
+]
+const menu = [
+  { id: 'research', href: '/research/', label: 'Research' },
+  { id: 'publications', href: '/publications/', label: 'Publications' },
+]
+
+// Long author lists are shortened to the first author, me and the last author
+function authors(p: Pub) {
+  const names = p.authors.map(a => a.name)
+  const me = names.findIndex(n => ME.has(n))
+  if (names.length <= 5) return names.map((n, i) => ({ n, me: i === me }))
+  const keep = [0, me, names.length - 1].filter((i, k, a) => i >= 0 && a.indexOf(i) === k).sort((a, b) => a - b)
+  const out: { n: string; me: boolean; gap?: boolean }[] = []
+  keep.forEach((i, k) => { if (k > 0 && i - keep[k - 1] > 1) out.push({ n: '…', me: false, gap: true }); out.push({ n: names[i], me: i === me }) })
+  return out
+}
+const venue = (p: Pub) => p.type === 'thesis' ? `Thesis · ${p.publisher ?? ''}` : (p.publisher ?? '')
+const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefined)
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#0b0c0d" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <script is:inline src="/lineart.js"></script>
+  </head>
+  <body data-view={view}>
+    <div class="stage" id="stage">
+      <canvas id="art" role="img" aria-label="Fine curved lines slowly bending from one pattern into the next. Drag across them to draw a shape."></canvas>
+
+      <div class="card" id="card" role="dialog" aria-label="Page" aria-hidden={view === 'home' ? 'true' : 'false'}>
+        <a href="/" class="x" id="close" aria-label="Close">×</a>
+        <div class="card-scroll">
+          <section data-pane="research" hidden={view !== 'research'}>
+            <h1>Research</h1>
+            <p class="intro">I work in Gerard Wong's lab at UCLA, on two questions about what happens at a boundary.</p>
+            {research.map(area => (
+              <div class="area">
+                <h2>{area.title}</h2>
+                <p set:html={marked.parseInline(area.summary)} />
+                {(area.papers ?? []).map(d => byDoi.get(d)).filter(Boolean).map(p => (
+                  <div class="pub mini">
+                    <h3><a href={href(p!)}>{p!.title}</a></h3>
+                    <p class="ve">{venue(p!)} · {p!.published}</p>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </section>
+          <section data-pane="publications" hidden={view !== 'publications'}>
+            <h1>Publications</h1>
+            {pubs.map(p => (
+              <div class="pub">
+                <h3>{href(p) ? <a href={href(p)}>{p.title}</a> : p.title}</h3>
+                <p class="au">{authors(p).map((a, k, all) => <><span class:list={[a.me && 'me']}>{a.n}</span>{k < all.length - 1 && ', '}</>)}{p.authors.length > 5 && <span class="n"> ({p.authors.length} authors)</span>}</p>
+                <p class="ve">{venue(p)} · {p.published}</p>
+              </div>
+            ))}
+          </section>
+        </div>
+      </div>
+
+      <header class="corner tl">
+        <a href="/" class="name" data-go="home">Jonathan Chen</a>
+        <p>PhD student at UCLA. Innate immunity, bacteria on surfaces, and tools for reproducible science.</p>
+      </header>
+      <nav class="corner tr menu" aria-label="Main">
+        {menu.map(m => <a href={m.href} data-go={m.id} aria-current={view === m.id ? 'page' : undefined}>{m.label}</a>)}
+      </nav>
+      <div class="corner bl links">{links.map(l => <a href={l.href}>{l.label}</a>)}</div>
+      <div class="corner br clock" id="clock">Los Angeles</div>
+      <p class="rule" id="rule" aria-hidden="true"></p>
+    </div>
+
+    <script is:inline>
+      (() => {
+        const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
+        const card = document.getElementById('card')
+        const phone = () => innerWidth < 720
+        // where the art sits: centred at home; beside the card (desktop) or above the sheet (phone) otherwise
+        const place = (view) => {
+          const W = innerWidth, H = innerHeight
+          if (view === 'home') return { CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }
+          if (phone()) return { CX: W * 0.74, CY: 108, R: 66 }
+          const free = W - Math.min(560, W * 0.46) - 48
+          return { CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * 0.32 }
+        }
+        let view = body.dataset.view, goal = place(view)
+        const art = window.LineArt ? new window.LineArt({ lines: phone() ? 60 : 80 }) : null
+        if (art) {
+          art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
+          art.mountPage(cv, stage, Object.assign({ W: innerWidth, H: innerHeight, BG: '#0b0c0d' }, goal))
+          if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
+          let last = 0
+          const glide = (ts) => {
+            const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts
+            const k = 1 - Math.exp(-dt * 2.6)
+            for (const key of ['CX', 'CY', 'R']) art[key] += (goal[key] - art[key]) * k
+            requestAnimationFrame(glide)
+          }
+          requestAnimationFrame(glide)
+          addEventListener('resize', () => { art.resize(innerWidth, innerHeight); goal = place(view) })
+        }
+        const titles = { home: 'Jonathan Chen', research: 'Research · Jonathan Chen', publications: 'Publications · Jonathan Chen' }
+        const paths = { home: '/', research: '/research/', publications: '/publications/' }
+        const show = (v, push) => {
+          view = v; body.dataset.view = v; goal = place(v)
+          card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
+          document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== v })
+          document.querySelectorAll('.menu a').forEach(a => a.toggleAttribute('aria-current', a.dataset.go === v))
+          if (v !== 'home') card.querySelector('.card-scroll').scrollTop = 0
+          document.title = titles[v]
+          if (push) history.pushState({ v }, '', paths[v])
+        }
+        document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault(); const v = a.dataset.go; show(v === view ? 'home' : v, true)
+        }))
+        document.getElementById('close').addEventListener('click', (e) => { e.preventDefault(); show('home', true) })
+        addEventListener('keydown', (e) => { if (e.key === 'Escape' && view !== 'home') show('home', true) })
+        addEventListener('popstate', (e) => show((e.state && e.state.v) || ({ '/research/': 'research', '/publications/': 'publications' })[location.pathname.replace(/\/?$/, '/')] || 'home', false))
+        history.replaceState({ v: view }, '')
+        const clock = document.getElementById('clock')
+        const tick = () => { clock.textContent = 'Los Angeles, ' + new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit' }) }
+        tick(); setInterval(tick, 1000)
+      })()
+    </script>
+
+    <style is:global>
+      :root { color-scheme: dark; --bg: #0b0c0d; --ink: #eef1f3; --ink-2: #c4cbd0; --mut: #8b959d; --dim: #5b656d; --accent: #f3c98b; --m: 48px }
+      html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden }
+      body { color: #d9dee2; font-family: 'Geist Variable', system-ui, sans-serif; font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased }
+      a { color: inherit; text-decoration: none }
+      a:hover, a:focus-visible { color: var(--accent) }
+      :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px }
+      .stage { position: fixed; inset: 0; overflow: hidden }
+      #art { position: absolute; left: 0; top: 0; touch-action: none; cursor: crosshair }
+      .corner { position: absolute; font-size: 13.5px; color: var(--mut); z-index: 2 }
+      .tl { left: var(--m); top: var(--m); width: 330px } .tl p { margin: 6px 0 0; line-height: 1.5 }
+      .tl .name { font-size: 15px; color: var(--ink) }
+      .tr { right: var(--m); top: var(--m); display: flex; gap: 28px }
+      .menu a { font-size: 14.5px; color: var(--ink-2) } .menu a[aria-current] { color: var(--accent) }
+      .bl { left: var(--m); bottom: var(--m); display: flex; gap: 20px } .bl a { color: var(--mut) }
+      .br { right: var(--m); bottom: var(--m); font-variant-numeric: tabular-nums }
+      .rule { position: absolute; left: 0; right: 0; bottom: 18px; margin: 0; text-align: center; font: 10.5px/1 'Geist Mono Variable', monospace; color: #3c454c; letter-spacing: .03em; pointer-events: none }
+      .card { position: absolute; top: 112px; bottom: 88px; right: var(--m); width: min(560px, 46vw); z-index: 3;
+        background: rgba(11, 12, 13, .72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, .07); border-radius: 14px; overflow: hidden;
+        transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1) }
+      body[data-view='home'] .card { opacity: 0; transform: translateX(24px); pointer-events: none; visibility: hidden; transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), visibility 0s .55s }
+      .card-scroll { position: absolute; inset: 0; overflow-y: auto; padding: 44px 48px 36px; scrollbar-width: thin; scrollbar-color: #22272b transparent; overscroll-behavior: contain }
+      .x { position: absolute; right: 14px; top: 10px; z-index: 1; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--mut) }
+      .card h1 { font-size: 32px; font-weight: 300; color: var(--ink); margin: 0 0 8px }
+      .card h2 { font-size: 20px; font-weight: 400; color: var(--ink); margin: 36px 0 8px }
+      .card .intro, .area > p { color: #aab3ba; margin: 0 0 6px }
+      .pub { padding: 18px 0; border-top: 1px solid #1a1e21 } .pub.mini { padding: 12px 0 }
+      .pub h3 { font-size: 15.5px; font-weight: 400; line-height: 1.45; margin: 0 0 6px; color: var(--ink) } .pub.mini h3 { font-size: 14.5px }
+      .pub .au { font-size: 13.5px; color: #7f8990; margin: 0 } .pub .me { color: #d9dee2; font-weight: 500 } .pub .n { color: var(--dim) }
+      .pub .ve { font: 11.5px/1.4 'Geist Mono Variable', monospace; color: var(--dim); margin: 6px 0 0; letter-spacing: .02em }
+      @media (max-width: 719px) {
+        :root { --m: 22px }
+        .tl { width: auto; right: var(--m); top: calc(var(--m) + env(safe-area-inset-top)) } .tl p { font-size: 13px; max-width: 300px }
+        body:not([data-view='home']) .tl p { display: none }
+        .tr { top: auto; right: auto; left: var(--m); bottom: calc(var(--m) + 30px + env(safe-area-inset-bottom)); gap: 26px }
+        .menu a { font-size: 15.5px; padding: 6px 0 }
+        .bl { bottom: calc(var(--m) + env(safe-area-inset-bottom)); gap: 16px; font-size: 13px }
+        .br, .rule { display: none }
+        .card { top: 190px; bottom: calc(96px + env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; border-radius: 16px }
+        body[data-view='home'] .card { transform: translateY(40px) }
+        .card-scroll { padding: 30px 22px 28px }
+        .card h1 { font-size: 26px }
+      }
+      @media (prefers-reduced-motion: reduce) { .card { transition: none } }
+    </style>
+  </body>
+</html>
