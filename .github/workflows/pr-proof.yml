@@ -43,12 +43,19 @@ jobs:
         run: node .claude/skills/verify-site/scripts/record-motion.cjs --out proof/motion
       - name: Write the report
         run: node .claude/skills/verify-site/scripts/proof-report.cjs --checks proof/checks --motion proof/motion --md proof/report.md
+      # The publisher is built from one reviewed commit, checksum-verified by the Go module proxy,
+      # so a later change to the extension can't run with this job's write permissions unreviewed.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Build gh-pr-artifact at a pinned commit
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/github/gh-pr-artifact@4d2c0cffbbb75bebfdbffcadb982317dca84adf9
       - name: Publish to the Artifacts tab
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh extension install github/gh-pr-artifact
-          gh pr-artifact publish ${{ github.event.pull_request.number }} --repo ${{ github.repository }} \
+          "$RUNNER_TEMP/bin/gh-pr-artifact" publish ${{ github.event.pull_request.number }} --repo ${{ github.repository }} \
             --name "verify-site proof CI" --body-file proof/report.md \
             --commit ${{ github.event.pull_request.head.sha }} \
             --attach proof/checks/proof-sheet.png \
