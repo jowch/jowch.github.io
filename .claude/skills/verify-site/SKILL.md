@@ -81,24 +81,38 @@ What to open, from `/tmp/site-check/` (all of them are also in `proof-sheet.png`
 For motion, record it in real time and read the contact sheet frame by frame. Watch the mp4 if your tools can play video.
 
 ```
-npx astro preview --port 4321 &
-node .claude/skills/verify-site/scripts/record-motion.cjs     # writes /tmp/site-motion/motion.mp4 and contact-sheet.png
+node .claude/skills/verify-site/scripts/record-motion.cjs     # serves dist/ itself; writes /tmp/site-motion/motion.mp4 and contact-sheet.png
 ```
 
 A reviewer repeats this judgement independently, on their own run, and says in the review what they saw.
 
 ## Report with the evidence
 
-A pass count alone is not proof. Every report, in a PR body or a reply to Jonathan, carries:
+A pass count alone is not proof. Every report carries:
 
 - The check result in one line: how many passed, and the name of any that failed.
 - Your verdict on the look, rule by rule, for the views the change touches.
 - `proof-sheet.png` from a full run. It shows only screenshots written by that run. Views from groups that didn't run show as "not run this time".
-- `motion.mp4` and `contact-sheet.png`, whenever the change touches the art, the card or the layout. Use the mp4, because he reads on his iPhone, which doesn't play webm.
+- `motion.mp4` and `contact-sheet.png`, whenever the change touches the art, the card or the layout. Use the mp4, because Jonathan reads on his iPhone, which doesn't play webm.
 - For a fix, before and after at the same viewport. Build the base branch into another folder and run the script with `--dist` and a different `--out`.
 - What nothing here covers: a real phone and Safari. Say so plainly.
 
-Copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them. In a PR body, describe what they show and give the commands that make them. Jonathan may look, but the verdict is yours and the reviewer's.
+### On a pull request: the Artifacts tab
+
+Proof for a PR goes in its **Artifacts** tab (GitHub's pull request artifacts, in preview), not in comments.
+
+- **CI publishes the full proof by itself.** `.github/workflows/pr-proof.yml` runs the checks and the motion recording on every PR from this repository. It publishes "verify-site proof (CI)" as Markdown with the proof sheet, the video and the contact sheet attached, tied to the PR's head commit. Don't repeat that work by hand.
+- **You publish your look verdict.** Write it as Markdown, then run:
+
+  ```
+  node .claude/skills/verify-site/scripts/proof-report.cjs --verdict verdict.md --html /tmp/proof/report.html --publish <PR>
+  ```
+
+  This publishes "verify-site proof" as one static HTML page: your verdict, the check table, and the proof sheet and contact sheet inlined as JPEGs. It uses only `gh api`, so it works in agent sessions that can't reach GitHub's upload host. It can't carry the video, because the agent proxy refuses request bodies over about 1 MB. The proxy also refuses any `<script>`, since artifacts must be static. Publishing under the same name replaces your earlier version.
+- **The reviewer** repeats the look judgement on their own run, and puts it in the review or publishes it with `--name "look verdict (review)"`.
+- The tab lists only artifacts tied to the PR's current head commit, or to no commit. After a new push, publish again, or the old artifact drops out of the default view. `proof-report.cjs --publish` ties the artifact to the head and warns if the checked commit is a different one.
+
+Outside a PR, copy the files to `/mnt/project-files/site-checks/<date>-<topic>/` and attach them to your reply. Jonathan may look, but the verdict is yours and the reviewer's.
 
 ## Things that give a wrong answer that looks right
 
