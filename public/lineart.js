@@ -138,8 +138,7 @@ class LineArt extends Shim {
     if (this.cv === this.boundCv) return;
     this.boundCv = this.cv;
     // draw at the screen's full pixel density (3x on recent iPhones), so the lines are as sharp as the text
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    this.cv.width = this.W * dpr; this.cv.height = this.H * dpr; this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr);
+    this.setupGl(); this.fitCanvas();
     if (!this.mq) {
       this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
       this.onMq = () => { if (this.still()) { this.step(0, true); this.draw(); } else if (this.state.playing) this.loop(); };
@@ -224,6 +223,47 @@ class LineArt extends Shim {
       }
     }
   }
+  fitCanvas(){
+    const dpr = this.dpr = Math.min(3, window.devicePixelRatio || 1); this.cv.width = this.W * dpr; this.cv.height = this.H * dpr;
+    if (!this.gl) { this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr); }
+  }
+  setupGl(){
+    // the graphics chip draws every line in one call, with a brightness of its own at every point. The 2D canvas needs a
+    // stroke per line and brightness level, hundreds a frame, and dropped to 40 fps on a phone. It stays as the fallback
+    // where WebGL 2 is missing, switched off (iOS Lockdown Mode) or emulated without a graphics chip
+    const gl = this.gl = this.cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true });
+    if (!gl) return;
+    const build = () => {
+      const pr = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, LineArt.VERT], [gl.FRAGMENT_SHADER, LineArt.FRAG]]) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(pr, sh); }
+      gl.linkProgram(pr); gl.useProgram(pr); this.un = {}; for (const u of ['turn', 'mid', 'size', 'half_', 'col']) this.un[u] = gl.getUniformLocation(pr, u);
+      // one curve piece per point, drawn from that point and its two neighbours: three views of the same buffer, one point apart
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 16, 16 * i); gl.vertexAttribDivisor(i, 1); }
+      gl.enable(gl.BLEND);
+    };
+    build();
+    // phones can take the graphics context away while the page is in the background; rebuild it when it comes back
+    this.cv.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    this.cv.addEventListener('webglcontextrestored', () => { build(); this.draw(); });
+  }
+  drawGl(){
+    const gl = this.gl, N = this.N, M = this.M, P = M + 2, k = this.dpr; if (gl.isContextLost()) return;
+    if (!this.pts || this.pts.length !== N * P * 4) { this.pts = new Float32Array(N * P * 4); this.cols = new Float32Array(N * 4); }
+    // each line's points, with its last point repeated before the first and its first after the last, to close the loop
+    const B = this.pts, C = this.cols; let o = 0;
+    for (let j = 0; j < N; j++) {
+      const p = this.cur[j], br = this.bri[j], c = this.col[j], d = this.dim[j], f = j * M;
+      for (let i = -1; i <= M; i++) { const q = i < 0 ? M - 1 : i < M ? i : 0; B[o++] = p[2*q]; B[o++] = p[2*q+1]; B[o++] = br[q] * this.fade[f + q]; B[o++] = j; }
+      C[4*j] = c[0] / 255; C[4*j+1] = c[1] / 255; C[4*j+2] = c[2] / 255; C[4*j+3] = (0.42 * (1 - d) + 0.34 * d) * (this.props.alpha ?? 1);
+    }
+    const bg = parseInt(this.BG.slice(1), 16), un = this.un;
+    gl.viewport(0, 0, this.cv.width, this.cv.height); gl.clearColor((bg >> 16) / 255, (bg >> 8 & 255) / 255, (bg & 255) / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.blendFunc(gl.ONE, this.props.blend === 'source-over' ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
+    gl.uniform2f(un.turn, Math.cos(this.ang) * this.R * k, Math.sin(this.ang) * this.R * k); gl.uniform2f(un.mid, this.CX * k, this.CY * k);
+    gl.uniform2f(un.size, this.cv.width, this.cv.height); gl.uniform1f(un.half_, 0.4 * k); gl.uniform4fv(un.col, C);
+    gl.bufferData(gl.ARRAY_BUFFER, B, gl.STREAM_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 10, N * P - 2);
+  }
   makeRoom(){
     // keep the art airy: where lines crowd together, each one is drawn fainter, so a crossing never fills in.
     // The ink in every small patch (6 px) is added up; lines fade once a patch holds more than it has room for.
@@ -261,8 +301,8 @@ class LineArt extends Shim {
     }
   }
   draw(){
-    const ctx = this.ctx; if (!ctx || !this.cur) return;
-    this.makeRoom();
+    const ctx = this.ctx; if (!(ctx || this.gl) || !this.cur) return;
+    this.makeRoom(); if (this.gl) return this.drawGl();
     ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = this.BG; ctx.fillRect(0, 0, this.W, this.H);
     ctx.globalCompositeOperation = this.props.blend || 'lighter'; ctx.lineWidth = 0.8; ctx.lineJoin = 'round';
     const R = this.R, ca = Math.cos(this.ang), sa = Math.sin(this.ang), M = this.M;
@@ -345,13 +385,36 @@ class LineArt extends Shim {
     return this;
   }
   resize(W, H){
-    this.W = W; this.H = H; const dpr = Math.min(3, window.devicePixelRatio || 1);
+    this.W = W; this.H = H;
     this.cv.style.width = W + 'px'; this.cv.style.height = H + 'px';
-    this.cv.width = W * dpr; this.cv.height = H * dpr; this.ctx = this.cv.getContext('2d', { alpha: false }); this.ctx.scale(dpr, dpr);
-    this.draw();
+    this.fitCanvas(); this.draw();
   }
 }
 // the dark look's colours: pale amber, ice and rose, added together on black
 LineArt.PALETTES = [[[245,196,122],[224,118,62]], [[232,238,242],[150,190,214]], [[243,214,160],[230,236,240]], [[206,226,234],[120,170,190]], [[240,200,150],[200,120,140]]];
+// a, b and c are neighbouring points (x, y, visibility, line number). Each piece is the same curve the 2D canvas draws: from
+// halfway a-b to halfway b-c, pulled toward b, in 4 steps. Neighbouring pieces meet edge to edge, so joints don't show
+LineArt.VERT = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 c;
+uniform vec2 turn, mid, size; uniform float half_; uniform vec4 col[80];
+flat out vec3 rgb; out float vis, off;
+vec2 px(vec2 p) { return mid + vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x); }
+void main() {
+  if (a.w != c.w) { gl_Position = vec4(2, 2, 0, 1); return; } // between two lines
+  vec2 B = px(b.xy), A = (px(a.xy) + B) * .5, C = (B + px(c.xy)) * .5;
+  float t = float(gl_VertexID / 2) / 4., side = float(gl_VertexID % 2) * 2. - 1.;
+  vec2 d = mix(B - A, C - B, t) * 2., e = (A - 2. * B + C) * 2.; float len = max(length(d), 1e-4), bend = (d.x * e.y - d.y * e.x) / (len * len * len);
+  off = side * (half_ + .75); d /= len;
+  if (off * bend > 1.) off = 1. / bend; // on the inside of a tight turn, stop at the turn's centre so the strip doesn't fold over itself
+  vec2 p = mix(mix(A, B, t), mix(B, C, t), t) + vec2(-d.y, d.x) * off;
+  vec4 k = col[int(b.w)]; rgb = k.rgb; vis = k.a * mix(mix(a.z + b.z, b.z * 2., t), mix(b.z * 2., b.z + c.z, t), t) * .5;
+  gl_Position = vec4(p.x / size.x * 2. - 1., 1. - p.y / size.y * 2., 0, 1);
+}`;
+// how much of this pixel the line covers, from the distance to its middle
+LineArt.FRAG = `#version 300 es
+precision highp float;
+flat in vec3 rgb; in float vis, off; uniform float half_; out vec4 o;
+void main() { float a = vis * clamp(min(off + .5, half_) - max(off - .5, -half_), 0., 1.); o = vec4(rgb * a, a); }`;
 window.LineArt = LineArt;
 })();

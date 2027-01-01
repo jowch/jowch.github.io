@@ -4,7 +4,8 @@
 // Build first (npm run build). Exits 1 if any check fails. Screenshots go to --out.
 // The page clock is faked, so timings are exact: 1 s here is 1 s of the art's own time.
 const fs = require('fs'), path = require('path'), http = require('http')
-const { chromium, devices } = require('playwright')
+const { devices } = require('playwright')
+const { launch } = require('./browser.cjs')
 const YAML = require(require.resolve('yaml', { paths: [process.cwd()] }))
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d }
@@ -69,7 +70,7 @@ const sample = p => p.evaluate(() => {
 // colour of the lines at full resolution: mean saturation (max - min channel) of pixels that clearly differ from the background
 // (downsampling blends thin lines into the background and hides their colour)
 const colour = p => p.evaluate(() => {
-  const cv = document.getElementById('art'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data
+  const cv = document.getElementById('art'), d = window.artPixels()
   const bg = (d[0] + d[1] + d[2]) / 3; let n = 0, s = 0
   for (let i = 0; i < d.length; i += 16) { const l = (d[i] + d[i+1] + d[i+2]) / 3; if (Math.abs(l - bg) > 40) { n++; s += Math.max(d[i], d[i+1], d[i+2]) - Math.min(d[i], d[i+1], d[i+2]) } }
   return n ? s / n : 0
@@ -199,7 +200,7 @@ const checks = {
     const { ctx, page } = await open(b, base + '/')
     // over 3 s: some shapes drift slowly, so a 1 s window can see almost no change. A frozen canvas changes by exactly 0.
     // it starts breathing right after the page loads: at 2.5 s the shape's outline has grown. It used to sit still for over 3 s
-    const reach = () => page.evaluate(() => { const cv = document.getElementById('art'), W = cv.width, d = cv.getContext('2d').getImageData(0, 0, W, cv.height).data; let r = 0
+    const reach = () => page.evaluate(() => { const cv = document.getElementById('art'), W = cv.width, d = window.artPixels(); let r = 0
       for (let y = 0; y < cv.height; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 1] - d[1] > 24) r = Math.max(r, Math.hypot(x - W / 2, y - cv.height / 2)); return r })
     await page.clock.runFor(100); const r0 = await reach(); await page.clock.runFor(2400); const r1 = await reach()
     ok('art: it starts breathing within 2.5 s of loading', r1 / r0 > 1.01, `outline ${r0.toFixed(0)} px, then ${r1.toFixed(0)} px`)
@@ -285,12 +286,32 @@ const checks = {
     await ctx.close()
   },
 
+  async renderer(b, base) {
+    // one draw call for the whole art with WebGL 2; the 2D fallback must give the same picture (phone at 3x, dense shape)
+    const shot = async gl => {
+      const ctx = await b.newContext({ gl, ...devices['iPhone 13'], colorScheme: 'dark', reducedMotion: 'reduce' }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
+      await page.addInitScript(() => { Date.now = () => 12 * 7919; window.draws = 0
+        const P = WebGL2RenderingContext.prototype, d = P.drawArraysInstanced; P.drawArraysInstanced = function (...a) { window.draws++; window.pieces = a[3]; return d.apply(this, a) } })
+      await page.goto(base + '/'); const r = await page.evaluate(() => { const d = window.artPixels(), g = []; for (let i = 1; i < d.length; i += 4) g.push(d[i]); return { g, draws: window.draws, pieces: window.pieces } })
+      await ctx.close(); return { ...r, errors }
+    }
+    const gl = await shot(true), flat = await shot(false); let lit = 0, diff = 0, sum = [0, 0]
+    gl.g.forEach((v, i) => { const w = flat.g[i], a = v - gl.g[0], c = w - flat.g[0]; sum[0] += a; sum[1] += c; if (a > 4 || c > 4) { lit++; diff += Math.abs(v - w) } })
+    ok('renderer: the art is drawn by the graphics chip, every line in one call', gl.draws > 0 && gl.pieces > 6000 && !gl.errors.length, `${gl.pieces} curve pieces per call ${gl.errors.join(' | ')}`)
+    ok('renderer: without WebGL, the 2D fallback draws the same picture', flat.draws === 0 && lit > 1000 && diff / lit < 12 && Math.abs(sum[0] / sum[1] - 1) < 0.03 && !flat.errors.length, `mean difference ${(diff / lit).toFixed(1)} of 255, brightness ratio ${(sum[0] / sum[1]).toFixed(3)} ${flat.errors.join(' | ')}`)
+    // the phone may take the graphics context away in the background; the art must come back
+    const { ctx, page } = await open(b, base + '/', { gl: true }); await page.clock.runFor(300)
+    await page.evaluate(() => { window.lose = document.getElementById('art').getContext('webgl2').getExtension('WEBGL_lose_context'); window.lose.loseContext() }); await page.waitForTimeout(200); await page.clock.runFor(300)
+    await page.evaluate(() => window.lose.restoreContext()); await page.waitForTimeout(300); await page.clock.runFor(500); const a = await sample(page)
+    ok('renderer: the art comes back after the graphics context is lost', a.lit > 0.01 && a.lit < 0.5, `lit ${(a.lit * 100).toFixed(1)}%`); await ctx.close()
+  },
+
   async airy(b, base) {
     // "fine and airy, never a solid mass": four shapes that used to fill in to a solid core, by seed, in both looks.
     // For each, the mean of the fullest 2% of 5 px patches, as a share of full contrast (1 = solid white, or solid ink in light).
     // Each limit sits between the halfway version he asked for and the old art, whose worst shape scored 0.96 in dark and 0.62 (desktop) or 0.77 (phone) in light
     const fullest = p => p.evaluate(() => {
-      const cv = document.getElementById('art'), W = cv.width, d = cv.getContext('2d').getImageData(0, 0, W, cv.height).data, n = Math.round(5 * W / innerWidth), v = []
+      const cv = document.getElementById('art'), W = cv.width, d = window.artPixels(), n = Math.round(5 * W / innerWidth), v = []
       for (let y = 0; y + n <= cv.height; y += n) for (let x = 0; x + n <= W; x += n) { let m = 0
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = ((y + j) * W + x + i) * 4; m += Math.max(Math.abs(d[q] - d[0]), Math.abs(d[q+1] - d[1]), Math.abs(d[q+2] - d[2])) }
         m /= n * n * 255; if (m > 0.02) v.push(m) }
@@ -424,7 +445,7 @@ async function proofSheet(browser) {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error(`No build in ${DIST}. Run npm run build first.`); process.exit(2) }
   const data = checkFiles()
   const srv = await serve(), base = `http://127.0.0.1:${srv.address().port}`
-  const browser = await chromium.launch()
+  const browser = await launch()
   for (const [name, fn] of Object.entries(checks)) {
     if (ONLY && !ONLY.includes(name)) continue
     try { await fn(browser, base, data) } catch (e) { ok(`${name}: ran without crashing`, false, e.message.split('\n')[0]) }

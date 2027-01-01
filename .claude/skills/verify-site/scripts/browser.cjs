@@ -1,0 +1,21 @@
+// Chromium for the checks. Visitors' graphics chips draw the art with WebGL 2; the site falls back to a 2D canvas without one.
+// Emulating the chip is slow, so the checks use the fallback, and only the `renderer` group asks for WebGL (gl: true).
+// That group also proves that both give the same picture
+const { chromium } = require('playwright')
+const patch = gl => {
+  const get = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (kind, o) {
+    if (kind === 'webgl2') return !gl ? null : get.call(this, kind, { ...o, failIfMajorPerformanceCaveat: false, preserveDrawingBuffer: true })
+    return get.call(this, kind, o)
+  }
+  // the art's pixels at full resolution, whichever way it was drawn
+  window.artPixels = () => {
+    const cv = document.getElementById('art'), c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height
+    const x = c.getContext('2d'); x.drawImage(cv, 0, 0); return x.getImageData(0, 0, c.width, c.height).data
+  }
+}
+exports.launch = async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), make = b.newContext.bind(b)
+  b.newContext = async ({ gl = false, ...o } = {}) => { const c = await make(o); await c.addInitScript(patch, gl); return c }
+  return b
+}
