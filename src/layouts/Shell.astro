@@ -93,6 +93,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const set = () => { const t = q === 'light' || q === 'dark' ? q : mq.matches ? 'light' : 'dark'; if (t === document.documentElement.dataset.theme) return
           document.documentElement.dataset.theme = t; document.querySelector('meta[name="theme-color"]').content = t === 'light' ? '#e2e7eb' : '#0b0c0d'
           dispatchEvent(new Event('themechange')) }
+        document.documentElement.dataset.small = new URLSearchParams(location.search).get('small') || 'b'
         set(); mq.addEventListener && mq.addEventListener('change', set)
       })()
     </script>
@@ -112,6 +113,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
 
       <div class="card" id="card" role="dialog" aria-labelledby={view === 'home' ? undefined : hid(view)} aria-hidden={view === 'home' ? 'true' : 'false'}>
         <a href="/" class="x" id="close" aria-label="Close">×</a>
+        <div class="hd" aria-hidden="true">{view === 'home' || view.includes('/') ? '' : about[view].title}</div>
         {sections.map(s => <a href={`/${s.id}/`} class="up" data-up={s.id} hidden={!view.startsWith(s.id + '/')}>{s.up}</a>)}
         <div class="card-scroll" tabindex="-1">
           <section data-pane="research" hidden={view !== 'research'}>
@@ -190,13 +192,26 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
         const card = document.getElementById('card')
         const phone = () => innerWidth < 720
+        // wide but short (a phone on its side, the inside of a folding phone): the art sits beside the text, as on a desktop
+        const side = () => document.documentElement.dataset.small !== 'now' && innerWidth >= 560 && innerWidth > innerHeight && innerHeight <= 640
+        const stacked = () => phone() && !side()
         // the art is smaller on a phone, so it has fewer lines there
         const detail = () => phone() ? { lines: 36, points: 180 } : { lines: 80, points: 360 }
         // where the art sits: centred at home; beside the card (desktop) or above the sheet (phone) otherwise
         const place = (view) => {
           const W = innerWidth, H = innerHeight
+          // on its side a phone has room for the art to the right of the corner text, not under it
+          if (view === 'home' && phone() && side()) return fit({ CX: W * 0.73, CY: H / 2, R: H * 0.36 }, H)
           if (view === 'home') return fit({ CX: W / 2, CY: H / 2 - (phone() ? 10 : 0), R: Math.min(W, H) * (phone() ? 0.4 : 0.35) }, H)
-          if (phone()) return { CX: W * 0.74, CY: 108, R: 66 }
+          const opt = document.documentElement.dataset.small
+          if (stacked() && opt === 'a') return { CX: W * 0.74, CY: 90, R: 62 }
+          if (stacked() && opt === 'b') return { CX: W * 0.68, CY: 128 - scrolled, R: 72 }
+          if (stacked() && opt === 'c') return { CX: W / 2, CY: H / 2 - 10, R: Math.min(W, H) * 0.4 }
+          if (stacked()) return { CX: W * 0.74, CY: 108, R: 66 }
+          if (side()) {
+            const left = W - card.offsetWidth - parseFloat(getComputedStyle(card).right)
+            return fit({ CX: left / 2 + 4, CY: H / 2, R: Math.min(left, H) * 0.34 }, H)
+          }
           // keep in step with the card's widths in the styles below
           const reading = view.includes('/'), free = W - (reading ? Math.max(W * 0.46, Math.min(760, W - 468)) : Math.min(560, W * 0.46)) - 48
           return fit({ CX: free / 2 + 8, CY: H / 2, R: Math.min(free, H) * (reading ? 0.38 : 0.32) }, H)
@@ -214,6 +229,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           }
           return g
         }
+        let scrolled = 0
         let view = body.dataset.view, goal = place(view), moveArt = () => {}
         // the art's colours for each look. Light: cobalt lines that turn magenta, orange, green or rose across the shape, painted over each other so crossings stay clean
         const looks = {
@@ -261,6 +277,12 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         // (0 if it wasn't), and whether its list is the entry just before it
         const enter = (v, how, steps = 0, fromList = false) => history[how]({ v, steps, fromList }, '', how === 'pushState' ? path(v) : v === 'notfound' ? undefined : path(v))
         const scroll = card.querySelector('.card-scroll')
+        // small screens, option B: the art is at the top of the page and scrolls away with it
+        scroll.addEventListener('scroll', () => {
+          if (document.documentElement.dataset.small !== 'b' || !stacked() || view === 'home') return
+          const d = Math.min(scroll.scrollTop, 260) - scrolled; if (!d) return
+          scrolled += d; goal = place(view); if (art) { art.CY -= d; if (!art.running()) art.draw() }
+        }, { passive: true })
         // leaves a copy of something that is about to go, which fades out in its place. It starts as bright as the original is
         // now: on a quick second click that may still be fading in, or not visible yet, and then there is nothing to copy
         const leave = (el, copy) => {
@@ -282,6 +304,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         let sizing
         const show = (v, focus) => {
           if (v !== view) leavePane()
+          scrolled = 0; card.querySelector('.hd').textContent = v.includes('/') ? '' : titles[v].split(' · ')[0]
           // the card's width animates only when the view changes, not when the window is resized
           card.classList.add('sizing'); clearTimeout(sizing); sizing = setTimeout(() => card.classList.remove('sizing'), 650)
           const from = view; view = v; body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
@@ -409,6 +432,62 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         :root { --list: 100%; --read: 100%; --wide: 100%; --col: 100% }
         body[data-reading='true'] .card { width: auto } .reading article { margin-right: 0 } .reading figure { margin-inline: 0 }
         .up { left: 22px }
+      }
+      .hd { display: none }
+      /* A: the same card, tighter. The title shares the row with the close button */
+      @media (max-width: 719px), (max-height: 640px) {
+        [data-small='a'] .hd { display: block; position: absolute; left: 22px; top: 6px; line-height: 44px; font-size: var(--p-title); font-weight: 300; color: var(--ink) }
+        [data-small='a'] .x { top: 8px; right: 8px }
+        [data-small='a'] .card-scroll { top: 48px; padding: 8px 22px 24px }
+        [data-small='a'] .card-scroll section:not(.reading) h1 { display: none }
+        [data-small='a'] .up { left: 22px }
+      }
+      @media (max-width: 559px), (max-width: 719px) and (orientation: portrait), (max-width: 719px) and (min-height: 641px) { [data-small='a'] .card { top: 166px; bottom: calc(88px + env(safe-area-inset-bottom)) } }
+      /* short windows, such as the inside of a folding phone or a phone on its side */
+      @media (min-width: 560px) and (max-height: 640px) and (orientation: landscape) {
+        :root:not([data-small='now']) .corner.tl, :root:not([data-small='now']) .corner.tr { top: 28px }
+        :root:not([data-small='now']) .corner.bl, :root:not([data-small='now']) .corner.br { bottom: 28px }
+        [data-small='a'] { --wide: calc(var(--read) - 44px) }
+        [data-small='a'] .card { top: 68px; bottom: 62px }
+        :is([data-small='b'], [data-small='c']) { --wide: var(--read) }
+        :is([data-small='b'], [data-small='c']) .card { top: 58px; bottom: 0; background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 0; overflow: visible }
+        :is([data-small='b'], [data-small='c']) .card-scroll { top: 0; padding: 18px 0 40px; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 48px), transparent) }
+        :is([data-small='b'], [data-small='c']) .x { right: -44px; top: 15px }
+        :is([data-small='b'], [data-small='c']) .up { left: 0; top: 14px }
+        :is([data-small='b'], [data-small='c']) body[data-reading='true'] .card-scroll { top: 46px } :is([data-small='b'], [data-small='c']) body[data-reading='true'] .x { top: 14px }
+        /* no clock here: its corner, or the left column, holds the menu, so the text starts at the top edge */
+        :is([data-small='b'], [data-small='c']) .br { display: none }
+        :is([data-small='b'], [data-small='c']) .card { top: 0 }
+        :is([data-small='b'], [data-small='c']) .card-scroll { padding-top: 24px }
+        :is([data-small='b'], [data-small='c']) .x { top: 21px }
+        :root[data-small='b'] .corner.tr { top: auto; right: auto; left: var(--m); bottom: 64px }
+        :root[data-small='c'] .corner.tr { top: auto; bottom: 24px }
+        [data-small='c'] .card { bottom: 50px }
+        :is([data-small='a'], [data-small='b'], [data-small='c']) body .card { left: auto; right: var(--side); width: var(--list) }
+        :root { --side: 48px }
+      }
+      /* the outer display on its side: narrow enough that the text column takes whatever the menu leaves */
+      @media (max-width: 719px) and (min-width: 560px) and (max-height: 640px) and (orientation: landscape) {
+        :root:not([data-small='now']) { --side: 42px; --list: calc(100vw - var(--m) - 234px - 22px - var(--side)); --read: var(--list); --col: var(--wide) }
+        :root:not([data-small='now']) .corner.tr { gap: 18px } :root:not([data-small='now']) .corner.tl { top: 20px; right: auto } :root:not([data-small='now']) .corner.bl { bottom: 18px }
+        :root[data-small='a'] { --side: 10px; --wide: calc(var(--list) - 36px) } :root[data-small='a'] body .card { top: 10px; bottom: 10px }
+        :root[data-small='a'] .card-scroll { padding-inline: 18px } :root[data-small='a'] .corner.tr { top: auto; bottom: 46px }
+        :root[data-small='b'] .corner.tr { bottom: 46px }
+        :root[data-small='c'] { --side: 42px; --list: 320px } :root[data-small='c'] .corner.tr { left: auto; right: var(--side); bottom: 12px } :root[data-small='c'] .card { bottom: 46px }
+      }
+      /* B and C on a phone: no card. Text uses the whole height between the name and the menu, and fades out under both */
+      @media (max-width: 559px), (max-width: 719px) and (orientation: portrait), (max-width: 719px) and (min-height: 641px) {
+        :is([data-small='b'], [data-small='c']) .tl { right: auto }
+        :is([data-small='b'], [data-small='c']) .tr { bottom: calc(16px + env(safe-area-inset-bottom)) }
+        :is([data-small='b'], [data-small='c']) .bl { bottom: calc(60px + env(safe-area-inset-bottom)); transition: opacity .3s }
+        :is([data-small='b'], [data-small='c']) body:not([data-view='home']) .bl { opacity: 0; visibility: hidden }
+        :is([data-small='b'], [data-small='c']) .card { inset: 0; z-index: 1; background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 0 }
+        :is([data-small='b'], [data-small='c']) .card-scroll { --top: calc(50px + env(safe-area-inset-top)); --bot: calc(54px + env(safe-area-inset-bottom)); top: 0; padding: calc(var(--top) + 22px) 22px calc(var(--bot) + 24px); scrollbar-width: none;
+          -webkit-mask-image: linear-gradient(transparent var(--top), #000 calc(var(--top) + 20px), #000 calc(100% - var(--bot) - 24px), transparent calc(100% - var(--bot))); mask-image: linear-gradient(transparent var(--top), #000 calc(var(--top) + 20px), #000 calc(100% - var(--bot) - 24px), transparent calc(100% - var(--bot))) }
+        [data-small='b'] .card-scroll { padding-top: 212px }
+        :is([data-small='b'], [data-small='c']) .x { top: calc(14px + env(safe-area-inset-top)); right: 11px }
+        :is([data-small='b'], [data-small='c']) .up { left: auto; right: 62px; top: calc(14px + env(safe-area-inset-top)) }
+        [data-small='c'] #art { transition: opacity .5s } [data-small='c'] body:not([data-view='home']) #art { opacity: .28 }
       }
       @media (prefers-reduced-motion: reduce) { .card { transition: none } .in { animation: none } }
     </style>
