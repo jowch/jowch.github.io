@@ -259,22 +259,37 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         // (0 if it wasn't), and whether its list is the entry just before it
         const enter = (v, how, steps = 0, fromList = false) => history[how]({ v, steps, fromList }, '', how === 'pushState' ? path(v) : v === 'notfound' ? undefined : path(v))
         const scroll = card.querySelector('.card-scroll')
-        // leaves a copy of what was open to fade out in its place, so it doesn't vanish in one frame
-        const ghost = () => {
-          card.querySelectorAll('.ghost').forEach(g => g.remove())
-          const pane = scroll.querySelector('[data-pane]:not([hidden])'); if (!pane) return
-          const g = scroll.cloneNode(false); g.removeAttribute('tabindex'); g.classList.add('ghost'); g.classList.toggle('wide', view.includes('/'))
-          g.inert = true; g.setAttribute('aria-hidden', 'true'); g.append(pane.cloneNode(true)); g.firstChild.removeAttribute('data-pane'); g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'))
-          card.append(g); g.scrollTop = scroll.scrollTop; g.addEventListener('animationend', () => g.remove())
+        // leaves a copy of something that is about to go, which fades out in its place. It starts as bright as the original is
+        // now: on a quick second click that may still be fading in, or not visible yet, and then there is nothing to copy
+        const leave = (el, copy) => {
+          const now = el && getComputedStyle(el).opacity
+          if (!el || now === '0' || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+          const g = copy(el); g.classList.remove('in'); g.classList.add('ghost'); g.style.opacity = now
+          g.inert = true; g.setAttribute('aria-hidden', 'true'); g.removeAttribute('tabindex'); [g, ...g.querySelectorAll('[id]')].forEach(e => e.removeAttribute('id'))
+          card.append(g); g.addEventListener('animationend', () => g.remove()); return g
         }
+        const leavePane = () => {
+          const g = leave(scroll.querySelector('[data-pane]:not([hidden])'), (pane) => {
+            const box = scroll.cloneNode(false), inner = pane.cloneNode(true); inner.removeAttribute('data-pane'); inner.classList.remove('in')
+            box.classList.toggle('wide', view.includes('/')); box.append(inner); return box
+          })
+          if (g) g.scrollTop = scroll.scrollTop
+        }
+        // what opens fades in; what stays, stays
+        const reveal = (el, on) => { if (on && el.hidden) el.classList.add('in'); el.hidden = !on }
+        let sizing
         const show = (v, focus) => {
-          if (v !== view && !matchMedia('(prefers-reduced-motion: reduce)').matches) ghost()
-          const from = view; view = v; body.dataset.moved = ''; body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
+          if (v !== view) leavePane()
+          // the card's width animates only when the view changes, not when the window is resized
+          card.classList.add('sizing'); clearTimeout(sizing); sizing = setTimeout(() => card.classList.remove('sizing'), 650)
+          const from = view; view = v; body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
           const section = v.split('/')[0]
           card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
           if (v === 'home') card.removeAttribute('aria-labelledby'); else card.setAttribute('aria-labelledby', 'h-' + v.replace('/', '-'))
-          document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== v; if (p.hidden) p.querySelectorAll('video').forEach(m => m.pause()) })
-          document.querySelectorAll('.up').forEach(a => { a.hidden = !v.startsWith(a.dataset.up + '/') })
+          document.querySelectorAll('[data-pane]').forEach(p => { reveal(p, p.dataset.pane === v); if (p.hidden) p.querySelectorAll('video').forEach(m => m.pause()) })
+          document.querySelectorAll('.up[data-up]').forEach(a => {
+            const on = v.startsWith(a.dataset.up + '/'); if (!on && !a.hidden) leave(a, (e) => { const c = e.cloneNode(true); c.removeAttribute('data-up'); return c }); reveal(a, on)
+          })
           document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.dataset.go === section ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'))
           if (v !== 'home') scroll.scrollTop = 0
           document.title = titles[v]
@@ -345,7 +360,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .card { position: absolute; top: 112px; bottom: 88px; right: var(--m); width: var(--list); z-index: 3;
         background: var(--card); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         border: 1px solid var(--card-edge); box-shadow: var(--card-shadow); border-radius: 14px; overflow: hidden;
-        transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), width .6s cubic-bezier(.2, .7, .2, 1) }
+        transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), width var(--resize, 0s) cubic-bezier(.2, .7, .2, 1) }
+      .card.sizing { --resize: .6s }
       body[data-reading='true'] .card, .card-scroll.wide, body[data-reading='true'] .card-scroll:not(.ghost) { width: var(--read) }
       body[data-view='home'] .card { opacity: 0; transform: translateX(24px); pointer-events: none; visibility: hidden; transition: opacity .45s ease, transform .55s cubic-bezier(.2, .7, .2, 1), visibility 0s .55s, width 0s .55s }
       /* the text is laid out once, at the width the card is heading for, and pinned to the card's right edge: the glass widens and narrows around it and no line rewraps on the way */
@@ -362,8 +378,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .pub .go { position: relative; color: var(--ink-2); border-bottom: 1px solid var(--line) }
       .pub .go::after { content: ''; position: absolute; inset: -14px -12px }  /* 44 px tap area, no visual change */ .pub .go:hover, .pub .go:focus-visible { color: var(--accent); border-color: currentColor }
       .up { position: absolute; left: calc(100% - var(--read) + 48px); top: 10px; z-index: 1; line-height: 40px; font-size: var(--t-s); color: var(--mut) } .up[hidden] { display: none }
-      /* what was open fades out (the ghost, a copy the script makes) as what opens fades in, once the card has reached it */
-      body[data-moved] .up, body[data-moved] [data-pane] { animation: arrive .3s ease .12s both } .ghost { pointer-events: none; animation: arrive .12s linear reverse both }
+      /* what was open fades out (a copy the script makes) as what opens fades in, once the card has reached it */
+      .in { animation: arrive .3s ease .12s both } .ghost { pointer-events: none; animation: leave .12s linear both }
       .row { display: block; padding: 20px 0; border-top: 1px solid var(--rule) } .card h1 + .row { margin-top: 16px }
       .card .row h2 { margin: 0 0 4px; transition: color .2s } .row p { margin: 0; color: var(--intro) } .card .ve { font-size: var(--t-s); color: var(--ve); margin: 6px 0 0 }
       .row:hover h2, .row:focus-visible h2 { color: var(--accent) }
@@ -374,7 +390,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       .reading article > p > a { color: var(--ink); border-bottom: 1px solid var(--line) } .reading article > p > a:hover { color: var(--accent); border-color: currentColor }
       .reading figure { margin: 32px calc((var(--col) - var(--wide)) / 2) } .reading img, .reading video { display: block; width: 100%; height: auto; border-radius: 10px } .reading figcaption { font-size: var(--t-s); color: var(--mut); margin-top: 10px }
       .reading pre { overflow-x: auto; font-size: var(--t-s); line-height: 1.6; padding: 14px 18px; border: 1px solid var(--rule); border-radius: 8px } .reading code { font-size: .88em } .reading pre code { font-size: inherit } .reading strong { font-weight: 450; color: var(--ink) }
-      @keyframes arrive { from { opacity: 0 } }
+      @keyframes arrive { from { opacity: 0 } } @keyframes leave { to { opacity: 0 } }
       body[data-view='notfound'] .card { bottom: auto; height: 240px }
       .card .u { color: var(--ink); border-bottom: 1px solid var(--line) } .card .u:hover { color: var(--accent); border-color: currentColor }
       @media (max-width: 719px) {
@@ -392,7 +408,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         body[data-reading='true'] .card { width: auto } .reading article { margin-right: 0 } .reading figure { margin-inline: 0 }
         .up { left: 22px }
       }
-      @media (prefers-reduced-motion: reduce) { .card { transition: none } body[data-moved] .up, body[data-moved] [data-pane] { animation: none } }
+      @media (prefers-reduced-motion: reduce) { .card { transition: none } .in { animation: none } }
     </style>
   </body>
 </html>

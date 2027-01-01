@@ -328,14 +328,36 @@ const checks = {
       await wait(); const o = await page.evaluate(async (sel) => {
         const card = document.getElementById('card'), started = new Promise(r => { card.addEventListener('transitionrun', e => e.propertyName === 'width' && r()); AbortSignal.timeout(3000).onabort = r })
         document.querySelector(sel).click(); await started   // going back is asynchronous
-        const width = card.getAnimations().find(a => a.transitionProperty === 'width'), lines = new Set(), widths = []
+        const width = card.getAnimations().find(a => a.transitionProperty === 'width'), lines = new Set(), widths = []; let texts = Infinity
         if (!width) return { widths, layouts: 0 }
         width.pause()
         for (let t = 0; t <= 600; t += 25) { width.currentTime = t; widths.push(Math.round(card.getBoundingClientRect().width))
-          lines.add([...document.querySelectorAll('[data-pane]:not([hidden]) :is(h1, h2, p)')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.height].map(Math.round) }).join('|')) }
-        width.finish(); return { widths: [widths[0], widths.at(-1)], layouts: lines.size }
+          const els = [...document.querySelectorAll('[data-pane]:not([hidden]) :is(h1, h2, p)')]; texts = Math.min(texts, els.length)
+          lines.add(els.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.height].map(Math.round) }).join('|')) }
+        width.finish(); return { widths: [widths[0], widths.at(-1)], layouts: lines.size, texts }
       }, sel)
-      ok(`projects: no text moves or rewraps while the card ${name}`, o.layouts === 1 && o.widths[0] !== o.widths[1], `${o.widths.join(' -> ')}px, ${o.layouts} text layout(s)`)
+      ok(`projects: no text moves or rewraps while the card ${name}`, o.layouts === 1 && o.texts > 2 && o.widths[0] !== o.widths[1], `${o.widths.join(' -> ')}px, ${o.layouts} text layout(s)`)
+    }
+    // the old content leaves a fading copy. Every fade is held at a set time, so nothing depends on the machine's speed
+    for (const rm of ['no-preference', 'reduce']) {
+      const c = await open(b, base + '/projects/', { reducedMotion: rm })
+      const o = await c.page.evaluate(() => {
+        const hold = (t) => document.getAnimations().forEach(a => { a.pause(); if (a.animationName) a.currentTime = t })
+        const go = (v) => document.querySelector(`.menu a[data-go=${v}]`).click(), op = (e) => +(+getComputedStyle(e).opacity).toFixed(2)
+        const state = () => ({ open: op(document.querySelector('[data-pane]:not([hidden])')), copies: [...document.querySelectorAll('.ghost')].map(g => [g.querySelector('h1').textContent, op(g)]) })
+        const r = {}; go('publications'); hold(0); r.start = state(); hold(60); r.mid = state()
+        go('research'); hold(60); r.again = state()                  // Publications wasn't visible yet: no copy of it
+        hold(250); r.faint = state().open; go('projects'); hold(0); r.faintCopy = state().copies.find(c => c[0] === 'Research')
+        document.getAnimations().forEach(a => a.finish()); return r
+      })
+      await c.page.waitForTimeout(400); const left = await c.page.evaluate(() => document.querySelectorAll('.ghost').length)
+      if (rm === 'reduce') ok('projects: with reduced motion, no fading copy is made', !o.start.copies.length && o.start.open === 1 && !o.faintCopy, JSON.stringify(o.start))
+      else {
+        const [copy] = o.mid.copies
+        ok('projects: what was open fades out before what opens fades in, and the copy is then gone', o.start.copies.length === 1 && o.start.copies[0][1] === 1 && o.start.open === 0 && copy && copy[0] === 'Projects' && copy[1] > 0.3 && copy[1] < 0.7 && o.mid.open === 0 && left === 0, `${JSON.stringify(o.mid)}, ${left} left`)
+        ok('projects: on a quick second click, nothing flashes up brighter than it was', !o.again.copies.some(c => c[0] === 'Publications') && o.faint > 0 && o.faint < 1 && !!o.faintCopy && Math.abs(o.faintCopy[1] - o.faint) < 0.03, `open at ${o.faint}, its copy starts at ${o.faintCopy && o.faintCopy[1]}`)
+      }
+      await c.ctx.close()
     }
     await page.goto(base + '/projects/endeavor-mcp/'); await page.waitForURL('**/projects/endeavor/')
     ok('projects: the old EndeavorMCP address leads to Endeavor', (await at()).pane === 'projects/endeavor')
