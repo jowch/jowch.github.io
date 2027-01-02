@@ -127,6 +127,7 @@ On a pull request, the PR body says in words what you checked, on which commit, 
 - The seed comes from `Date.now()`, so shapes differ from run to run. Never compare screenshots pixel by pixel.
 - The art pauses when the tab is hidden (`visibilitychange`) and freezes under reduced motion. A frozen canvas in a background tab is not a bug.
 - The card's slide-in is a CSS transition on the real clock. Wait about 700 ms before measuring it.
+- Browsers and GitHub's servers keep a file for 10 minutes, so a page could run with the old script, as probably happened on Jonathan's phone on 2027-01-02 (00:52 UTC). Pages therefore load `lineart.<hash>.js`, a copy of `public/lineart.js` made by the build. The plain `/lineart.js` is only a fallback. To break a build by hand, edit the copy with the hash.
 - `public/lineart.js` is copied into `dist/` unchanged. After editing it, rebuild before running the checks, or you test the old file.
 - Touch is tested with emulated input through the Chrome DevTools Protocol. A real phone is still unchecked. Say so when you report.
 - The Pages workflow builds pull requests, but no Actions run has appeared on some PRs. Don't treat a missing red X as a passing build. Build locally.
@@ -137,7 +138,7 @@ After changing a check, break a copy of the build and confirm that the check fai
 
 ```
 cp -r dist /tmp/broken
-sed -i 's/this.props.change ?? 9/this.props.change ?? 5/' /tmp/broken/lineart.js     # timing must fail
+sed -i 's/this.props.change ?? 9/this.props.change ?? 5/' /tmp/broken/lineart.*.js   # timing must fail, and so does the links check, because the copies differ
 node .claude/skills/verify-site/scripts/check-site.cjs --dist /tmp/broken --only timing
 ```
 
