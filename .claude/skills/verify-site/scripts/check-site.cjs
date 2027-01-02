@@ -343,6 +343,16 @@ const checks = {
   },
 
   async alive(b, base) {
+    // a page kept from before an update may ask for a script that is gone; then the plain /lineart.js steps in, and only then
+    for (const gone of [false, true]) {
+      const ctx = await b.newContext({ viewport: { width: 390, height: 664 }, colorScheme: 'dark' }), page = await ctx.newPage(), asked = [], errors = []
+      page.on('request', r => /\/lineart[^/]*\.js$/.test(r.url()) && asked.push(new URL(r.url()).pathname)); page.on('pageerror', e => errors.push(e.message))
+      if (gone) await page.route(/\/lineart\.\w+\.js$/, r => r.fulfill({ status: 404, contentType: 'text/html', body: 'gone' }))
+      await page.clock.install({ time: new Date('2027-01-01T12:00:00-08:00') }); await page.goto(base + '/'); await page.clock.runFor(1000)
+      const s0 = await sample(page); await page.clock.runFor(1000); const moved = diff(s0, await sample(page)), plain = asked.filter(u => u === '/lineart.js').length
+      ok(gone ? 'alive: if its own script is gone, the page runs the plain lineart.js' : 'alive: a normal page never loads the plain lineart.js', moved > 0.1 && s0.lit > 0.01 && !errors.length && plain === (gone ? 1 : 0), `asked for ${[...new Set(asked)].join(' ')}, change ${moved.toFixed(2)}${errors.length ? ', ' + errors[0] : ''}`)
+      await ctx.close()
+    }
     const { ctx, page } = await open(b, base + '/')
     // over 3 s: some shapes drift slowly, so a 1 s window can see almost no change. A frozen canvas changes by exactly 0.
     // it starts breathing right after the page loads: at 2.5 s the shape's outline has grown. It used to sit still for over 3 s
