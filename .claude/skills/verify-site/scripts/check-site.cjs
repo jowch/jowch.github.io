@@ -39,13 +39,20 @@ function checkFiles() {
       let u = h.replace(/^https:\/\/jowch\.github\.io/, '')
       if (/^(https?:|mailto:|data:)/.test(u)) continue
       if (/^\/([A-Z][\w.-]*\.jl|Endeavor)\//.test(u)) continue // another repo's gh-pages site, served under the same domain
-      const [p, frag] = u.split('#'), target = p === '' ? f : path.join(DIST, p.startsWith('/') ? p : path.join(path.dirname(rel), p))
+      const [q, frag] = u.split('#'), p = q.split('?')[0], target = p === '' ? f : path.join(DIST, p.startsWith('/') ? p : path.join(path.dirname(rel), p))
       const file = fs.existsSync(target) && fs.statSync(target).isDirectory() ? path.join(target, 'index.html') : target
       if (!fs.existsSync(file)) { bad.push(`${rel} -> ${h}`); continue }
       if (frag && file.endsWith('.html') && !ids(file).has(frag)) bad.push(`${rel} -> ${h} (no id="${frag}")`)
     }
   }
   ok('links: every internal link and #anchor resolves', !bad.length, bad.length ? [...new Set(bad)].join('; ') : `${html.length} html files`)
+
+  // the art's script has its content's hash in its name, so a page can't pair up with an older cached copy
+  const v = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(DIST, 'lineart.js'))).digest('hex').slice(0, 8), named = `/lineart.${v}.js`
+  const same = fs.existsSync(path.join(DIST, named)) && fs.readFileSync(path.join(DIST, named)).equals(fs.readFileSync(path.join(DIST, 'lineart.js')))
+  const pages = html.filter(f => !/http-equiv="refresh"/.test(fs.readFileSync(f, 'utf8')))
+  const wrong = pages.filter(f => { const t = fs.readFileSync(f, 'utf8'); return !t.includes(`<script src="${named}"`) || !t.includes(`<link rel="preload" href="${named}"`) }).map(f => path.relative(DIST, f))
+  ok("links: every page asks for this build's own line-art script", same && !wrong.length, !same ? `${named} is missing or differs from lineart.js` : wrong.length ? 'not in ' + wrong.join(', ') : `${pages.length} pages, ${named}`)
 
   // data: research areas only cite papers that are in pubs.yml
   const pubs = YAML.parse(fs.readFileSync('pubs.yml', 'utf8')).filter(p => p.title && p.authors)
@@ -336,6 +343,16 @@ const checks = {
   },
 
   async alive(b, base) {
+    // a page kept from before an update may ask for a script that is gone; then the plain /lineart.js steps in, and only then
+    for (const gone of [false, true]) {
+      const ctx = await b.newContext({ viewport: { width: 390, height: 664 }, colorScheme: 'dark' }), page = await ctx.newPage(), asked = [], errors = []
+      page.on('request', r => /\/lineart[^/]*\.js$/.test(r.url()) && asked.push(new URL(r.url()).pathname)); page.on('pageerror', e => errors.push(e.message))
+      if (gone) await page.route(/\/lineart\.\w+\.js$/, r => r.fulfill({ status: 404, contentType: 'text/html', body: 'gone' }))
+      await page.clock.install({ time: new Date('2027-01-01T12:00:00-08:00') }); await page.goto(base + '/'); await page.clock.runFor(1000)
+      const s0 = await sample(page); await page.clock.runFor(1000); const moved = diff(s0, await sample(page)), plain = asked.filter(u => u === '/lineart.js').length
+      ok(gone ? 'alive: if its own script is gone, the page runs the plain lineart.js' : 'alive: a normal page never loads the plain lineart.js', moved > 0.1 && s0.lit > 0.01 && !errors.length && plain === (gone ? 1 : 0), `asked for ${[...new Set(asked)].join(' ')}, change ${moved.toFixed(2)}${errors.length ? ', ' + errors[0] : ''}`)
+      await ctx.close()
+    }
     const { ctx, page } = await open(b, base + '/')
     // over 3 s: some shapes drift slowly, so a 1 s window can see almost no change. A frozen canvas changes by exactly 0.
     // it starts breathing right after the page loads: at 2.5 s the shape's outline has grown. It used to sit still for over 3 s
@@ -516,7 +533,7 @@ const checks = {
       const ctx = await b.newContext({ gl, ...devices['iPhone 13'], colorScheme: look, reducedMotion: 'reduce' }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
       await page.addInitScript(() => { Date.now = () => 12 * 7919; let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(p) { super(p); window.theArt = this } } } })
         window.draws = 0; const P = WebGL2RenderingContext.prototype, d = P.drawArraysInstanced; P.drawArraysInstanced = function (...a) { window.draws++; window.pieces = a[3]; return d.apply(this, a) } })
-      if (broken) await page.route('**/lineart.js', async r => { const t = await (await r.fetch()).text(); await r.fulfill({ contentType: 'text/javascript', body: t.replace('o = vec4(rgb * a, a)', 'o = oops') }) })
+      if (broken) await page.route(/\/lineart(\.\w+)?\.js$/, async r => { const t = await (await r.fetch()).text(); await r.fulfill({ contentType: 'text/javascript', body: t.replace('o = vec4(rgb * a, a)', 'o = oops') }) })
       await page.goto(base + '/')
       const r = await page.evaluate(() => { theArt.ang = 0.6; theArt.step(0, true); theArt.draw()
         // as base64, because a list of ten million numbers takes half a minute to send
