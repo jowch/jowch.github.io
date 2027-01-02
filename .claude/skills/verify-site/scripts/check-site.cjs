@@ -484,18 +484,24 @@ const checks = {
 
   async reacts(b, base) {
     // the art notices the visitor: clicks, page changes, links, scrolling, and being left alone
-    const start = async (opt = {}, url = '/') => { const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', ...opt }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
+    const all = [] // script errors from every page below
+    const start = async (opt = {}, url = '/') => { const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', ...opt }), page = await ctx.newPage(); page.on('pageerror', e => all.push(e.message))
       await page.addInitScript(() => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(p) { super(p); window.theArt = this } } } }) })
-      const t0 = new Date('2027-01-01T12:00:00-08:00'); await page.clock.install({ time: t0 }); await page.clock.pauseAt(t0); await page.goto(base + url); await page.clock.runFor(4000); return { ctx, page, errors } }
+      const t0 = new Date('2027-01-01T12:00:00-08:00'); await page.clock.install({ time: t0 }); await page.clock.pauseAt(t0); await page.goto(base + url); await page.clock.runFor(4000); return { ctx, page } }
     const speed = p => p.evaluate(() => { const a = window.theArt; let s = 0, n = 0; for (const v of a.vel) for (let i = 0; i < v.length; i += 2) { s += Math.hypot(v[i], v[i + 1]); n++ } return s / n * a.R })
     // how far the art's outline gets in the direction of (x, y), from its centre, and how close its lines come to that point, in px
     const toward = (p, x, y) => p.evaluate(([x, y]) => { const a = window.theArt, c = Math.cos(a.ang), s = Math.sin(a.ang), d = Math.hypot(x - a.CX, y - a.CY); let far = 0, near = 1e9
       for (const l of a.cur) for (let i = 0; i < l.length; i += 2) { const u = (l[i] * c - l[i + 1] * s) * a.R, v = (l[i] * s + l[i + 1] * c) * a.R; far = Math.max(far, (u * (x - a.CX) + v * (y - a.CY)) / d); near = Math.min(near, Math.hypot(a.CX + u - x, a.CY + v - y)) } return { far, near } }, [x, y])
     const mid = async (p, sel) => { const r = await p.locator(sel).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
     const peak = async p => { let m = 0; for (let i = 0; i < 12; i++) { await p.clock.runFor(50); m = Math.max(m, await speed(p)) } return m }
+    const reach = p => p.evaluate(() => Math.hypot(theArt.gx || 0, theArt.gy || 0))
 
-    let { ctx, page, errors } = await start(); const all = errors
-    await page.mouse.move(640, 400); await page.clock.runFor(3000); const calm = await speed(page); await page.mouse.down(); await page.mouse.up(); const hit = await peak(page)
+    let { ctx, page } = await start()
+    // mean speed away from the click, which lands off-centre, inside the art
+    const outward = () => page.evaluate(() => { const a = theArt, c = Math.cos(a.ang), s = Math.sin(a.ang); let sum = 0, n = 0
+      a.cur.forEach((l, j) => { for (let i = 0; i < l.length; i += 2) { const x = a.CX + (l[i] * c - l[i + 1] * s) * a.R - 640, y = a.CY + (l[i] * s + l[i + 1] * c) * a.R - 400, v = a.vel[j]; sum += ((v[i] * c - v[i + 1] * s) * x + (v[i] * s + v[i + 1] * c) * y) * a.R / (Math.hypot(x, y) || 1); n++ } }); return sum / n })
+    await page.mouse.move(640, 400); await page.clock.runFor(3000); const calm = await speed(page); await page.mouse.down(); await page.mouse.up(); let hit = 0, away = 0; for (let i = 0; i < 12; i++) { await page.clock.runFor(50); hit = Math.max(hit, await speed(page)); away += await outward() }
+    ok('reacts: the push runs outward from the click', away > 0, `mean ${(away / 12).toFixed(1)} px/s away from it`)
     ok('reacts: a click sends a push through the lines', hit > 20 && hit > 3 * calm, `${calm.toFixed(1)} -> ${hit.toFixed(1)} px/s`)
     await page.mouse.move(5, 400); await page.clock.runFor(4000)
     const link = await mid(page, '.menu a[href="/projects/"]'), t0 = await toward(page, ...link); await page.mouse.move(...link); await page.clock.runFor(2500); const t1 = await toward(page, ...link)
@@ -505,25 +511,64 @@ const checks = {
     await page.evaluate(() => { theArt.props.sights = theArt.sightsWere }); let glance = 0; for (let i = 0; i < 80; i++) { await page.clock.runFor(250); glance = Math.max(glance, await page.evaluate(() => Math.hypot(theArt.gx, theArt.gy))) }
     ok('reacts: left alone, it glances at something on the page within 20 s', glance > 0.15, `reach ${glance.toFixed(2)}`); await ctx.close()
 
-    ;({ ctx, page, errors } = await start()); all.push(...errors)
+    ;({ ctx, page } = await start())
     const r0 = await RULE(page); await page.mouse.click(...await mid(page, '.menu a[href="/research/"]')); await page.clock.runFor(100); const r1 = await RULE(page)
+    // the link is at the top right, so the right half of the art should start changing well before the left half
+    const [dl, dr] = await page.evaluate(() => { const a = theArt, c = Math.cos(a.ang), s = Math.sin(a.ang), sum = [0, 0], n = [0, 0]; a.cur.forEach((l, j) => { for (let i = 0; i < a.M; i++) { const h = +(l[2 * i] * c - l[2 * i + 1] * s > 0); sum[h] += a.delay[j * a.M + i]; n[h]++ } }); return [sum[0] / n[0], sum[1] / n[1]] })
+    ok('reacts: the next shape ripples in from the side that was clicked', dl - dr > 0.2, `right half after ${dr.toFixed(2)} s, left after ${dl.toFixed(2)} s`)
     await page.mouse.click(...await mid(page, '.menu a[href="/publications/"]')); await page.clock.runFor(100); const r2 = await RULE(page)
     ok('reacts: another page brings the next shape at once, and a change under way finishes first', r1 !== r0 && r2 === r1, `${r1 !== r0}, ${r2 === r1}`)
     await page.clock.runFor(3000); const a0 = await page.evaluate(() => theArt.ang - 0); await page.evaluate(() => { document.querySelector('.card-scroll').scrollTop = 300 }); await page.waitForTimeout(150); await page.clock.runFor(600)
     const a1 = await page.evaluate(() => theArt.ang - 0); ok('reacts: scrolling the text rolls it', a0 - a1 > 0.1, `${(a1 - a0).toFixed(2)} rad`); await ctx.close()
 
-    ;({ ctx, page, errors } = await start()); all.push(...errors)
+    ;({ ctx, page } = await start())
     await drag(page, circle(640, 420, 120)); await page.clock.runFor(500); const pushed = await page.evaluate(() => (theArt.nudges || []).length)
     await page.mouse.click(...await mid(page, '.menu a[href="/research/"]')); await page.clock.runFor(1500); const early = await RULE(page); await page.clock.runFor(1500); const late = await RULE(page)
     ok('reacts: a drag is not a click, and a drawing keeps its 3 s when a page opens', pushed === 0 && !/^your drawing/.test(early) && /^your drawing/.test(late), late.slice(0, 30)); await ctx.close()
 
-    ;({ ctx, page, errors } = await start({ ...devices['iPhone 13'] })); all.push(...errors)
+    // changing page from scrolled text, and closing it, must not count as scrolling
+    ;({ ctx, page } = await start({}, '/publications/')); const turned = []
+    for (const to of ['.menu a[href="/research/"]', '#close']) { await page.evaluate(() => { document.querySelector('.card-scroll').scrollTop = 300 }); await page.waitForTimeout(150); await page.clock.runFor(4000); const q0 = await page.evaluate(() => theArt.ang)
+      await page.evaluate(s => document.querySelector(s).click(), to); await page.waitForTimeout(150); await page.clock.runFor(1500); turned.push(Math.abs(await page.evaluate(() => theArt.ang) - q0)) }
+    ok('reacts: changing or closing a scrolled page does not roll it', Math.max(...turned) < 0.15, turned.map(v => v.toFixed(3)).join(', ') + ' rad'); await ctx.close()
+
+    // opened from script, so there is no mouse or focus to look at, only the page's text
+    ;({ ctx, page } = await start()); await page.evaluate(() => document.querySelector('.menu a[href="/research/"]').click()); await page.clock.runFor(1000); const p0 = await reach(page); await page.clock.runFor(1300); const p1 = await page.evaluate(() => theArt.gx)
+    ok('reacts: it peeks at the page that opened', p0 < 0.05 && p1 > 0.08, `reach ${p0.toFixed(2)} -> ${p1.toFixed(2)} to the right`); await ctx.close()
+    ;({ ctx, page } = await start()); await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.clock.runFor(1200); const f1 = await reach(page)
+    ok('reacts: it notices a link reached with the keyboard', f1 > 0.1, `reach ${f1.toFixed(2)}`)
+    await page.mouse.move(640, 400); await page.mouse.down(); await page.clock.runFor(650); await page.mouse.up(); ok('reacts: a long hold is not a click', !(await page.evaluate(() => (theArt.nudges || []).length))); await ctx.close()
+
+    ;({ ctx, page } = await start({ ...devices['iPhone 13'] }))
     const c0 = await speed(page); await page.touchscreen.tap(195, 330); const c1 = await peak(page); ok('reacts: a tap on a phone sends a push too', c1 > 2.5 * c0, `${c0.toFixed(1)} -> ${c1.toFixed(1)} px/s`); await ctx.close()
 
-    ;({ ctx, page, errors } = await start({ reducedMotion: 'reduce' })); all.push(...errors)
+    ;({ ctx, page } = await start({ reducedMotion: 'reduce' }))
     const s0 = await RULE(page); await page.mouse.click(640, 400); await page.mouse.click(...await mid(page, '.menu a[href="/research/"]')); await page.clock.runFor(800); const b0 = await sample(page); await page.clock.runFor(1500)
     ok('reacts: nothing reacts with reduced motion', await RULE(page) === s0 && diff(b0, await sample(page)) < 0.05 && !(await page.evaluate(() => theArt.nudges))); await ctx.close()
     ok('reacts: no script errors', !all.length, all.join('; '))
+  },
+
+  async reach(b, base) {
+    // the reach stays out of all text and off the card: toward every link and the clock, and through three quick taps, for six shapes, at the sizes that are
+    // tightest (the inner and outer display of his phone, and a project open on desktop). Stepped directly, because it is a minute of art each
+    await Promise.all([['inner display', 864, 583, '/'], ['outer display', 382, 580, '/'], ['desktop, project open', 1280, 800, '/projects/endeavor/'], ['outer display, page open', 382, 580, '/research/']].map(async ([label, w, h, url]) => {
+      const ctx = await b.newContext({ viewport: { width: w, height: h }, colorScheme: 'dark' }), page = await ctx.newPage()
+      await page.addInitScript(() => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(p) { super(p); window.theArt = this } } } }) })
+      const t0 = new Date('2027-01-01T12:00:00-08:00'); await page.clock.install({ time: t0 }); await page.clock.pauseAt(t0); await page.goto(base + url); await page.clock.runFor(1500); await page.waitForTimeout(300)
+      const [deep, where, far] = await page.evaluate(() => { const a = theArt, seen = e => e.checkVisibility({ visibilityProperty: true }), now = Date.now; let deep = -1e9, where = '', far = 0; a.props.sights = null; a.awayT = 0
+        const pane = document.querySelector('.card-scroll > section:not([hidden])'), card = document.getElementById('card'), stacked = getComputedStyle(document.getElementById('stage')).getPropertyValue('--layout').trim() === 'stacked'
+        const o = a.cv.getBoundingClientRect(), rel = e => { const q = e.getBoundingClientRect(); return [q.left - o.left, q.top - o.top, q.right - o.left, q.bottom - o.top] }
+        const open = document.body.dataset.view !== 'home', text = [...document.querySelectorAll('.corner a, .corner p, .clock'), ...(open ? [stacked ? pane : card] : [])].filter(seen).map(rel)
+        const goals = [...document.querySelectorAll('.corner a, .clock'), ...(open ? [...pane.querySelectorAll('a')].slice(0, 3) : [])].filter(seen).map(e => [e.textContent, rel(e)])
+        for (const k of [12, 26, 9, 34, 3, 17]) { Date.now = () => k * 7919; a.newKey(); a.looks = []; for (let i = 0; i < 60; i++) { a.t += 1 / 30; a.step(1 / 30) }
+          const run = (n, name) => { for (let i = 0; i < n; i++) { a.t += 1 / 30; a.keyT = Math.max(a.keyT, a.t - 5); a.step(1 / 30); if (i % 10 < 9) continue; far = Math.max(far, Math.hypot(a.gx, a.gy)); const c = Math.cos(a.ang) * a.R, s = Math.sin(a.ang) * a.R
+            for (const l of a.cur) for (let q = 0; q < l.length; q += 2) { const x = a.CX + l[q] * c - l[q + 1] * s, y = a.CY + l[q] * s + l[q + 1] * c
+              for (const t of text) { const d = Math.min(x - t[0], t[2] - x, y - t[1], t[3] - y); if (d > deep) { deep = d; where = name } } } } }
+          for (const [name, g] of goals) { a.looks = []; a.look((g[0] + g[2]) / 2, (g[1] + g[3]) / 2, 3.5); run(50, name) }
+          a.looks = []; run(60, 'letting go'); for (let n = 0; n < 3; n++) { a.nudge(a.CX, a.CY); run(6, 'taps') } run(40, 'three quick taps') }
+        Date.now = now; return [deep, where, far] })
+      ok(`reacts: reaching and quick taps keep it clear of the text and the page (${label})`, deep < 0, `closest ${(-deep).toFixed(1)} px, during "${where}"; longest reach ${far.toFixed(2)} radii`); await ctx.close()
+    }))
   },
 
   async renderer(b, base) {

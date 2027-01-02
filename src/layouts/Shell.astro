@@ -278,16 +278,20 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (!gliding) { gliding = true; Object.assign(lead, { CX: art.CX, CY: art.CY, R: art.R }); requestAnimationFrame(glide) }
           }
           // what the art notices: the link the mouse rests on or the keyboard reaches (for a few seconds, then it loses interest), and,
-          // when nothing happens, a random link or the clock. It looks at the middle of each
-          const mid = (el) => { const q = el.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] }
-          art.props.sights = () => { const seen = [...document.querySelectorAll('.corner a, .clock')].filter(e => e.checkVisibility ? e.checkVisibility({ visibilityProperty: true }) : e.offsetParent); return seen.length ? mid(seen[Math.floor(art.rand() * seen.length)]) : null }
+          // when nothing happens, something on the page. It looks at the middle of each
+          const mid = (el) => { const q = el.getBoundingClientRect(), o = cv.getBoundingClientRect(); return [q.left + q.width / 2 - o.left, q.top + q.height / 2 - o.top] }
+          const shown = (e) => e.checkVisibility ? e.checkVisibility({ visibilityProperty: true }) : e.getClientRects().length > 0
+          // what it must not reach into: the corner text, and the open page (stacked, the page's text)
+          art.props.avoid = () => [...document.querySelectorAll('.corner'), ...(view === 'home' ? [] : stacked() ? scroll.querySelectorAll(':scope > section:not([hidden])') : [card])].filter(shown).map(e => e.getBoundingClientRect())
+          // places to glance at when nothing happens: two of the links and the clock, then the open sides of the page
+          art.props.sights = () => { const seen = [...document.querySelectorAll('.corner a, .clock')].filter(shown), [W, H] = size(), any = (l) => l[Math.floor(art.rand() * l.length)]
+            return [...(seen.length ? [mid(any(seen)), mid(any(seen))] : []), any([[W, H / 2], [0, H / 2]]), [W, H / 2], [0, H / 2], [W / 2, H], [W / 2, 0]] }
           let on, rest
-          const notice = (e) => { const a = e.target.closest && e.target.closest('a'); if (a === on) return; on = a; clearTimeout(rest); if (a) rest = setTimeout(() => { if (a.isConnected) art.look(...mid(a), 3.5) }, 180) }
+          const notice = (e) => { const a = e.target.closest && e.target.closest('a'); if (a === on) return; on = a; clearTimeout(rest); if (a) rest = setTimeout(() => { if (shown(a)) art.look(...mid(a), 3.5) }, 180) }
           document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') notice(e) })
           document.addEventListener('focusin', (e) => { if (e.target.matches('a:focus-visible')) notice(e) })
           // stacked, the art scrolls away with the text instead
-          let was = scroll.scrollTop
-          scroll.addEventListener('scroll', () => { const y = scroll.scrollTop; if (!stacked()) art.scrolled(y - was); was = y }, { passive: true })
+          scroll.addEventListener('scroll', () => { const y = scroll.scrollTop; if (!stacked()) art.scrolled(y - rolled); rolled = y }, { passive: true })
           house(); moveArt()
           // runs after every change of the page's size or layout, once its styles are up to date (the text's own box changes with the layout)
           const fitted = new ResizeObserver(() => {
@@ -328,7 +332,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         }
         // what opens fades in; what stays, stays
         const reveal = (el, on) => { if (on && el.hidden) el.classList.add('in'); el.hidden = !on }
-        let sizing
+        let sizing, rolled = scroll.scrollTop // the scroll position the art has rolled to
         const show = (v, focus) => {
           if (v !== view) { leavePane(); if (art) art.turn() }
           // the card's width animates only when the view changes, not when the window is resized
@@ -345,6 +349,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
           })
           document.querySelectorAll('.menu a').forEach(a => a.dataset.go === v ? a.setAttribute('aria-current', 'page') : a.dataset.go === section ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'))
           document.title = titles[v]; edges()
+          rolled = scroll.scrollTop // another page starts at its own position; nobody scrolled there
           if (v !== 'home' && focus) scroll.focus({ preventScroll: true })
           // closing with the keyboard puts focus back on the menu item for the card that was open
           if (v === 'home' && card.contains(document.activeElement)) (document.querySelector(`.menu a[data-go="${from.split('/')[0]}"]`) || document.querySelector('.name')).focus({ preventScroll: true })
