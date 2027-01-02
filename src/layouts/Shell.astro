@@ -240,7 +240,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         if (art) {
           art.onState = (s) => { document.getElementById('rule').textContent = s.rule }
           let [W, H] = size()
-          art.mountPage(cv, stage, Object.assign({ W, H, BG: look().BG }, goal))
+          art.mountPage(cv, stage, Object.assign({ W, H, BG: look().BG, hold: () => body.dataset.view === 'home' }, goal))
           if (art.state && art.state.rule) document.getElementById('rule').textContent = art.state.rule
           // add ?fps to the address to see the frame rate and the art's script time per frame, e.g. on a phone
           if (/[?&]fps\b/.test(location.search)) {
@@ -384,7 +384,9 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
       a:hover, a:focus-visible { color: var(--accent) }
       :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px }
       .stage { position: fixed; inset: 0; overflow: hidden }
-      #art { position: absolute; left: 0; top: 0; cursor: crosshair }
+      #art { position: absolute; left: 0; top: 0; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+      /* a finger on the art steers it. Inside the scrolling page (stacked layout, page open) a finger still scrolls */
+      .stage > #art { touch-action: pinch-zoom }
       .corner { position: absolute; font-size: var(--t-s); color: var(--mut); z-index: 2 }
       .tl { left: var(--m); top: var(--m); width: 330px } .tl p { margin: 6px 0 0; line-height: 1.5 }
       .tl .name { font-size: var(--t-m); font-weight: 300; color: var(--ink) } .name-h { margin: 0; font: inherit }
@@ -442,6 +444,8 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         .card { inset: 0 }
         /* the art is part of the page here, so only the text and the close button fade in, once the art has moved out of their way */
         body:not([data-view='home']) .card { transition: none } body[data-view='home'] .card { transform: none }
+        /* holding a finger on the art selects nothing; the text itself can still be selected */
+        .card-scroll { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none } .card-scroll > section { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default }
         .card-scroll #art { z-index: -1 } .card.opening :is(.in, .x) { animation: arrive .3s ease .28s both }
         /* frosted bars behind the name and the menu, there only while something is under them */
         .card::before, .card::after { content: ''; position: absolute; left: 0; right: 0; z-index: 1; background: linear-gradient(var(--to), var(--card), var(--bg) 85%); backdrop-filter: blur(14px); pointer-events: none; opacity: 0; transition: opacity .2s, background-color .3s }
