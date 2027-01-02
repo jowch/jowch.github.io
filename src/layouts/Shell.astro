@@ -273,6 +273,17 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
             if (art.still()) { Object.assign(art, goal); art.draw(); return }
             if (!gliding) { gliding = true; Object.assign(lead, { CX: art.CX, CY: art.CY, R: art.R }); requestAnimationFrame(glide) }
           }
+          // what the art notices: the link the mouse rests on or the keyboard reaches (for a few seconds, then it loses interest), and,
+          // when nothing happens, a random link or the clock. It looks at the middle of each
+          const mid = (el) => { const q = el.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] }
+          art.props.sights = () => { const seen = [...document.querySelectorAll('.corner a, .clock')].filter(e => e.checkVisibility ? e.checkVisibility({ visibilityProperty: true }) : e.offsetParent); return seen.length ? mid(seen[Math.floor(art.rand() * seen.length)]) : null }
+          let on, rest
+          const notice = (e) => { const a = e.target.closest && e.target.closest('a'); if (a === on) return; on = a; clearTimeout(rest); if (a) rest = setTimeout(() => { if (a.isConnected) art.look(...mid(a), 3.5) }, 180) }
+          document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') notice(e) })
+          document.addEventListener('focusin', (e) => { if (e.target.matches('a:focus-visible')) notice(e) })
+          // stacked, the art scrolls away with the text instead
+          let was = scroll.scrollTop
+          scroll.addEventListener('scroll', () => { const y = scroll.scrollTop; if (!stacked()) art.scrolled(y - was); was = y }, { passive: true })
           house(); moveArt()
           // runs after every change of the page's size or layout, once its styles are up to date (the text's own box changes with the layout)
           const fitted = new ResizeObserver(() => {
@@ -315,10 +326,12 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
         const reveal = (el, on) => { if (on && el.hidden) el.classList.add('in'); el.hidden = !on }
         let sizing
         const show = (v, focus) => {
-          if (v !== view) leavePane()
+          if (v !== view) { leavePane(); if (art) art.turn() }
           // the card's width animates only when the view changes, not when the window is resized
           card.classList.add('sizing'); clearTimeout(sizing); sizing = setTimeout(() => card.classList.remove('sizing'), 650)
           const from = view; view = v; house(v !== 'home'); card.classList.toggle('opening', from === 'home'); body.dataset.view = v; body.dataset.reading = v.includes('/'); goal = place(v); moveArt()
+          // once the new page has settled, the art peeks at its text. The free space beside the text is centred on the art, so the text starts as far to the right again
+          if (v !== from && v !== 'home' && art && !stacked()) art.look(goal.CX * 2, size()[1] * 0.42, 2.5, 1.4)
           const section = v.split('/')[0]
           card.setAttribute('aria-hidden', v === 'home' ? 'true' : 'false')
           if (v === 'home') card.removeAttribute('aria-labelledby'); else card.setAttribute('aria-labelledby', 'h-' + v.replace('/', '-'))

@@ -465,6 +465,50 @@ const checks = {
     await ctx.close()
   },
 
+  async reacts(b, base) {
+    // the art notices the visitor: clicks, page changes, links, scrolling, and being left alone
+    const start = async (opt = {}, url = '/') => { const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', ...opt }), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message))
+      await page.addInitScript(() => { let L; Object.defineProperty(window, 'LineArt', { get: () => L, set: C => { L = class extends C { constructor(p) { super(p); window.theArt = this } } } }) })
+      const t0 = new Date('2027-01-01T12:00:00-08:00'); await page.clock.install({ time: t0 }); await page.clock.pauseAt(t0); await page.goto(base + url); await page.clock.runFor(4000); return { ctx, page, errors } }
+    const speed = p => p.evaluate(() => { const a = window.theArt; let s = 0, n = 0; for (const v of a.vel) for (let i = 0; i < v.length; i += 2) { s += Math.hypot(v[i], v[i + 1]); n++ } return s / n * a.R })
+    // how far the art's outline gets in the direction of (x, y), from its centre, and how close its lines come to that point, in px
+    const toward = (p, x, y) => p.evaluate(([x, y]) => { const a = window.theArt, c = Math.cos(a.ang), s = Math.sin(a.ang), d = Math.hypot(x - a.CX, y - a.CY); let far = 0, near = 1e9
+      for (const l of a.cur) for (let i = 0; i < l.length; i += 2) { const u = (l[i] * c - l[i + 1] * s) * a.R, v = (l[i] * s + l[i + 1] * c) * a.R; far = Math.max(far, (u * (x - a.CX) + v * (y - a.CY)) / d); near = Math.min(near, Math.hypot(a.CX + u - x, a.CY + v - y)) } return { far, near } }, [x, y])
+    const mid = async (p, sel) => { const r = await p.locator(sel).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
+    const peak = async p => { let m = 0; for (let i = 0; i < 12; i++) { await p.clock.runFor(50); m = Math.max(m, await speed(p)) } return m }
+
+    let { ctx, page, errors } = await start(); const all = errors
+    await page.mouse.move(640, 400); await page.clock.runFor(3000); const calm = await speed(page); await page.mouse.down(); await page.mouse.up(); const hit = await peak(page)
+    ok('reacts: a click sends a push through the lines', hit > 20 && hit > 3 * calm, `${calm.toFixed(1)} -> ${hit.toFixed(1)} px/s`)
+    await page.mouse.move(5, 400); await page.clock.runFor(4000)
+    const link = await mid(page, '.menu a[href="/projects/"]'), t0 = await toward(page, ...link); await page.mouse.move(...link); await page.clock.runFor(2500); const t1 = await toward(page, ...link)
+    ok('reacts: it reaches toward a link the mouse rests on, without touching it', t1.far - t0.far > 35 && t1.near > 20, `${Math.round(t0.far)} -> ${Math.round(t1.far)} px, ${Math.round(t1.near)} px away from it`)
+    await page.evaluate(() => { theArt.sightsWere = theArt.props.sights; theArt.props.sights = null }); await page.clock.runFor(5500)
+    const lost = await page.evaluate(() => Math.hypot(theArt.gx, theArt.gy)); ok('reacts: it loses interest after a few seconds', lost < 0.05, `reach ${lost.toFixed(3)}`)
+    await page.evaluate(() => { theArt.props.sights = theArt.sightsWere }); let glance = 0; for (let i = 0; i < 80; i++) { await page.clock.runFor(250); glance = Math.max(glance, await page.evaluate(() => Math.hypot(theArt.gx, theArt.gy))) }
+    ok('reacts: left alone, it glances at something on the page within 20 s', glance > 0.15, `reach ${glance.toFixed(2)}`); await ctx.close()
+
+    ;({ ctx, page, errors } = await start()); all.push(...errors)
+    const r0 = await RULE(page); await page.mouse.click(...await mid(page, '.menu a[href="/research/"]')); await page.clock.runFor(100); const r1 = await RULE(page)
+    await page.mouse.click(...await mid(page, '.menu a[href="/publications/"]')); await page.clock.runFor(100); const r2 = await RULE(page)
+    ok('reacts: another page brings the next shape at once, and a change under way finishes first', r1 !== r0 && r2 === r1, `${r1 !== r0}, ${r2 === r1}`)
+    await page.clock.runFor(3000); const a0 = await page.evaluate(() => theArt.ang - 0); await page.evaluate(() => { document.querySelector('.card-scroll').scrollTop = 300 }); await page.waitForTimeout(150); await page.clock.runFor(600)
+    const a1 = await page.evaluate(() => theArt.ang - 0); ok('reacts: scrolling the text rolls it', a0 - a1 > 0.1, `${(a1 - a0).toFixed(2)} rad`); await ctx.close()
+
+    ;({ ctx, page, errors } = await start()); all.push(...errors)
+    await drag(page, circle(640, 420, 120)); await page.clock.runFor(500); const pushed = await page.evaluate(() => (theArt.nudges || []).length)
+    await page.mouse.click(...await mid(page, '.menu a[href="/research/"]')); await page.clock.runFor(1500); const early = await RULE(page); await page.clock.runFor(1500); const late = await RULE(page)
+    ok('reacts: a drag is not a click, and a drawing keeps its 3 s when a page opens', pushed === 0 && !/^your drawing/.test(early) && /^your drawing/.test(late), late.slice(0, 30)); await ctx.close()
+
+    ;({ ctx, page, errors } = await start({ ...devices['iPhone 13'] })); all.push(...errors)
+    const c0 = await speed(page); await page.touchscreen.tap(195, 330); const c1 = await peak(page); ok('reacts: a tap on a phone sends a push too', c1 > 2.5 * c0, `${c0.toFixed(1)} -> ${c1.toFixed(1)} px/s`); await ctx.close()
+
+    ;({ ctx, page, errors } = await start({ reducedMotion: 'reduce' })); all.push(...errors)
+    const s0 = await RULE(page); await page.mouse.click(640, 400); await page.mouse.click(...await mid(page, '.menu a[href="/research/"]')); await page.clock.runFor(800); const b0 = await sample(page); await page.clock.runFor(1500)
+    ok('reacts: nothing reacts with reduced motion', await RULE(page) === s0 && diff(b0, await sample(page)) < 0.05 && !(await page.evaluate(() => theArt.nudges))); await ctx.close()
+    ok('reacts: no script errors', !all.length, all.join('; '))
+  },
+
   async renderer(b, base) {
     // one draw call for the whole art with WebGL 2; the 2D fallback must give the same picture, in both looks and all three
     // colour channels, with the art turned (phone at 3x, dense shape). Reduced motion draws single frames, so both runs match exactly

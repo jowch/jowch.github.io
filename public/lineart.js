@@ -1,5 +1,5 @@
 // Line-art engine for jowch.github.io: fine lines on a Fourier series that bend from shape to shape.
-// Drag on it to draw; the next shape is built from your drawing.
+// Drag on it to draw; the next shape is built from your drawing. It also notices clicks, page changes, links and scrolling.
 (function(){
 class Shim { constructor(p){ this.props = p || {}; this.state = {}; } setState(o, cb){ Object.assign(this.state, o); if (this.onState) this.onState(this.state); cb && cb(); } }
 class LineArt extends Shim {
@@ -139,19 +139,59 @@ class LineArt extends Shim {
     if (this.still()) this.step(0, true);
   }
   mix(pal, u){ return [0,1,2].map(z => pal[0][z] * (1 - u) + pal[1][z] * u); }
-  newKey(){ this.prevKey = this.key; this.key = this.makeKey(); this.keyT = this.t; this.key.t0 = this.t; this.setState({ rule: this.key.label }); this.seedRipple(); }
+  newKey(from){ this.prevKey = this.key; this.key = this.makeKey(); this.keyT = this.t; this.key.t0 = this.t; this.setState({ rule: this.key.label }); this.seedRipple(from); }
   endDrag(){
     // a click-and-drag stroke is kept and used for the next shape
     const d = this.drag; this.drag = null; if (!d || d.length < 2) return;
     let len = 0; for (let q = 1; q < d.length; q++) len += Math.hypot(d[q][0] - d[q-1][0], d[q][1] - d[q-1][1]);
     this.strokes = (this.strokes || []).filter(st => this.t - st.end <= 60); this.strokes.push({ pts: d, len, end: this.t });
   }
-  seedRipple(){
-    // each point switches to the new shape when a ripple from the cursor (or the center) reaches it
+  // a click or tap sends one soft push through the lines, outward from where it landed. Each point gets its delay and its
+  // direction now, while the art is still where the visitor saw it, and the springs bring it back
+  nudge(x, y){
+    if (!this.cur || !this.running()) return;
+    const N = this.N, M = this.M, R = this.R, ca = Math.cos(this.ang), sa = Math.sin(this.ang), at = new Float32Array(N * M), to = new Float32Array(N * M * 2); let d0 = Infinity, d1 = 0;
+    for (let j = 0; j < N; j++) { const p = this.cur[j]; for (let i = 0; i < M; i++) { const q = j * M + i, dx = this.CX + (p[2*i] * ca - p[2*i+1] * sa) * R - x, dy = this.CY + (p[2*i] * sa + p[2*i+1] * ca) * R - y, d = Math.hypot(dx, dy), e = d + 12;
+      at[q] = d; d0 = Math.min(d0, d); d1 = Math.max(d1, d); to[2*q] = (dx * ca + dy * sa) / e; to[2*q+1] = (-dx * sa + dy * ca) / e; } }
+    // it reaches the nearest line at once, however far away the click was, and weakens on the way across
+    for (let q = 0; q < at.length; q++) { const d = at[q] - d0, f = Math.exp(-d / (2.5 * R)); at[q] = 0.2 + d / 600; to[2*q] *= f; to[2*q+1] *= f; }
+    this.nudges = (this.nudges || []).slice(-2); this.nudges.push({ at, to, t: this.t, end: 0.4 + (d1 - d0) / 600 });
+  }
+  push(dt){
+    if (!this.nudges || !this.nudges.length) return;
+    this.nudges = this.nudges.filter(n => this.t - n.t < n.end && n.at.length === this.N * this.M); const M = this.M;
+    for (const n of this.nudges) { const el = this.t - n.t, { at, to } = n;
+      for (let j = 0; j < this.N; j++) { const v = this.vel[j]; for (let i = 0; i < M; i++) { const q = j * M + i, x = (el - at[q]) / 0.2; if (x > -1 && x < 1) { const g = LineArt.PUSH * (1 - x * x) * (1 - x * x) * 4.7 * dt; v[2*i] += to[2*q] * g; v[2*i+1] += to[2*q+1] * g; } } } }
+  }
+  // curiosity: for a while, the side of the shape that faces (x, y) reaches toward it. The newest thing it noticed wins
+  look(x, y, secs, wait = 0, much = 1){ this.looks = (this.looks || []).filter(l => this.t < l.to && l.from <= this.t); this.looks.push({ x, y, from: this.t + wait, to: this.t + wait + secs, much }); this.seenT = this.t + wait + secs; }
+  attend(dt){
+    // left alone, it glances at something on the page every 7 to 14 s. While the mouse is on the art, that has all its attention
+    if (this.seenT == null) this.seenT = this.t + 5;
+    if (this.t - this.seenT > (this.bored ??= 7 + 7 * this.rand())) { this.bored = null; const p = this.props.sights && this.props.sights(); if (p) this.look(p[0], p[1], 1.6 + 1.4 * this.rand(), 0, 0.7); else this.seenT = this.t; }
+    let gx = 0, gy = 0; const l = (this.looks || []).filter(l => this.t >= l.from && this.t < l.to).pop();
+    if (l && !(this.mx > -5000)) { // never so far that it touches what it looks at
+      const dx = l.x - this.CX, dy = l.y - this.CY, d = Math.hypot(dx, dy) || 1, f = Math.max(0, Math.min(LineArt.REACH * l.much, (d - 30) / this.R - 1.08)) / d; gx = dx * f; gy = dy * f; }
+    const k = 1 - Math.exp(-dt * (l ? 6 : 1.6)); this.gx = (this.gx || 0) + (gx - (this.gx || 0)) * k; this.gy = (this.gy || 0) + (gy - (this.gy || 0)) * k;
+    // text scrolling past rolls it along, like a wheel against the page
+    this.roll = (this.roll || 0) * Math.exp(-dt * 2.5); this.ang += this.roll * dt;
+  }
+  scrolled(dy){ if (this.running()) this.roll = Math.max(-0.7, Math.min(0.7, (this.roll || 0) - dy * 0.5 / this.R)); }
+  // another page opened or closed: change to the next shape now, from the side the visitor clicked on. A change that is under
+  // way finishes first, and a drawing keeps its own timing
+  turn(){
+    const ls = this.strokes && this.strokes[this.strokes.length - 1];
+    if (!this.running() || this.drag || (ls && ls.end > this.keyT) || this.key.groups || (this.delay && !this.wDone)) return;
+    this.newKey(this.press && this.t - this.press.t < 0.5 ? this.press : null);
+  }
+  seedRipple(from){
+    // each point switches to the new shape when a ripple from the cursor (or the center, or a click) reaches it
     if (!this.cur) return; const N = this.N, M = this.M, R = this.R, ca = Math.cos(this.ang), sa = Math.sin(this.ang);
-    const inside = this.mx > -5000, ox = inside ? this.mx : this.CX + (this.ccx || 0), oy = inside ? this.my : this.CY + (this.ccy || 0);
+    const inside = this.mx > -5000, ox = from ? from.x : inside ? this.mx : this.CX + (this.ccx || 0), oy = from ? from.y : inside ? this.my : this.CY + (this.ccy || 0);
     if (!this.delay || this.delay.length !== N * M) this.delay = new Float32Array(N * M);
     for (let j = 0; j < N; j++) { const p = this.cur[j]; for (let i = 0; i < M; i++) { const x = this.CX + (p[2*i] * ca - p[2*i+1] * sa) * R - ox, y = this.CY + (p[2*i] * sa + p[2*i+1] * ca) * R - oy; this.delay[j * M + i] = Math.sqrt(x*x + y*y) / 320; } }
+    // from a click it starts at the nearest line right away, and crosses faster, to keep up with the page
+    if (from) { let d0 = Infinity; for (const d of this.delay) if (d < d0) d0 = d; for (let q = 0; q < this.delay.length; q++) this.delay[q] = (this.delay[q] - d0) * 2 / 3; }
     let dm = 0; for (let q = 0; q < this.delay.length; q++) if (this.delay[q] > dm) dm = this.delay[q]; this.dmax = dm; this.wDone = false;
   }
   start(){
@@ -199,6 +239,7 @@ class LineArt extends Shim {
       if (here) { this.met = true; if ((this.awayT || 0) > 6 && this.t - this.keyT > 2) this.newKey(); this.awayT = 0; } else this.awayT = (this.awayT || 0) + dt;
       this.idle = (this.idle || 0) + ((!this.met || this.awayT > 3 ? 1 : 0) - (this.idle || 0)) * Math.min(1, dt * (this.met ? 0.5 : 3)); }
     const breath = 1 + 0.03 * (this.idle || 0) * Math.sin(this.t * Math.PI * 2 / 7);
+    if (!snap) this.attend(dt);
     const ca = Math.cos(this.ang), sa = Math.sin(this.ang);
     { const fl = (this.props.follow ?? 5) / 10, on = this.mx > -5000 && fl > 0;
       // inside the central box the shape leans toward the cursor; past the box it lets go and drifts home to the center.
@@ -211,7 +252,10 @@ class LineArt extends Shim {
     const el = this.t - this.keyT;
     if (snap || !this.delay || this.delay.length !== this.w.length) { this.w.fill(1); this.wDone = false; }
     else if (!this.wDone) { const w = this.w, dl = this.delay; for (let q = 0; q < w.length; q++) { const x = Math.min(1, Math.max(0, (el - dl[q]) / 0.9)); w[q] = x; } this.wDone = el - this.dmax >= 0.9; }
+    if (!snap) this.push(dt);
     const M = this.M, M2 = M * 2, CX = this.CX, CY = this.CY, hx = this.hx, hy = this.hy, warp = this.hs > 0.001, hs = this.hs;
+    // how far it reaches (in radii) and which way, in the shape's own turned frame
+    const vx = snap ? 0 : this.gx * ca + this.gy * sa, vy = snap ? 0 : -this.gx * sa + this.gy * ca, gl = Math.hypot(vx, vy), reach = gl > 0.003, ux = vx / (gl || 1), uy = vy / (gl || 1);
     const coup = 2, fa = 0.16 * (this.props.fold ?? 3) * (this.hs || 0);
     for (let j = 0; j < N; j++) {
       let k, lw = 1, useB2 = false;
@@ -223,6 +267,7 @@ class LineArt extends Shim {
       } else { k = this.key; this.target(k, j, N, this.tg[j], this.bt); }
       const tg = this.tg[j], bt = useB2 ? this.bt2 : this.bt;
       { const ox = (this.ccx * ca + this.ccy * sa) / R, oy = (-this.ccx * sa + this.ccy * ca) / R; for (let i = 0; i < this.M * 2; i += 2) { tg[i] = tg[i] * breath + ox; tg[i+1] = tg[i+1] * breath + oy; } }
+      if (reach) for (let i = 0; i < M2; i += 2) { const q = Math.max(0, 1 + tg[i] * ux + tg[i+1] * uy) / 2, f = 0.15 + 0.85 * q * q * q * q; tg[i] += vx * f; tg[i+1] += vy * f; }
       if (!this.lk) { this.lk = []; this.lkt = []; } if (this.lk[j] !== k) { this.lk[j] = k; this.lkt[j] = this.t; }
       const br = this.bri[j], up = snap ? 1 : (this.t - this.lkt[j] < 0.7 + 0.9 * ((j * 0.618034) % 1) ? 0 : Math.min(1, dt * 0.7)), dn = snap ? 1 : Math.min(1, dt * 5); for (let i = 0; i < this.M; i++) { const d = bt[i] - br[i]; br[i] += d * (d > 0 ? up : dn); } const dt2 = (k.groups ? 1 : 0) - this.dim[j]; this.dim[j] += dt2 * (snap ? 1 : Math.min(1, dt * (dt2 > 0 ? 3 : 1.1)));
       const u = j / N, p0 = k.pal[0], p1 = k.pal[1], cc = this.col[j], ce = snap ? 1 : Math.min(1, dt * 0.8); for (let z = 0; z < 3; z++) cc[z] += ((p0[z] * (1 - u) + p1[z] * u) - cc[z]) * ce;
@@ -421,6 +466,12 @@ class LineArt extends Shim {
       // with reduced motion nothing animates, so the drawing replaces the shape in one step, 3 s after the last stroke
       if (had && this.still()) { clearTimeout(this.stillT); this.stillT = setTimeout(() => { this.newKey(); this.step(0, true); this.draw(); }, 3000); }
     };
+    // a click or tap anywhere on the page, but not a drag, a scroll or a long hold
+    let at = null;
+    host.addEventListener('pointerdown', (e) => { at = e.isPrimary && !e.button ? { x: e.clientX, y: e.clientY, ts: e.timeStamp } : null; }, true);
+    host.addEventListener('pointermove', (e) => { if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 8) at = null; });
+    host.addEventListener('pointerup', (e) => { const a = at; at = null; if (!a || !e.isPrimary || e.timeStamp - a.ts > 500) return;
+      this.press = { x: a.x, y: a.y, t: this.t }; this.nudge(a.x, a.y); this.look(a.x, a.y, 1.5, 0.5); });
     window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
     this.state.playing = true; this.setCanvas(cv);
     document.addEventListener('visibilitychange', () => { const v = !document.hidden; if (v !== this.state.playing) this.setState({ playing: v }, () => { if (this.running()) this.loop(); }); });
@@ -458,5 +509,9 @@ LineArt.FRAG = `#version 300 es
 precision highp float;
 flat in vec3 rgb; in float vis, off; uniform float half_; out vec4 o;
 void main() { float a = vis * clamp(min(off + .5, half_) - max(off - .5, -half_), 0., 1.); o = vec4(rgb * a, a); }`;
+// how hard a click pushes the lines, in shape radii per second
+LineArt.PUSH = 1;
+// how far the near side reaches toward something it noticed, in shape radii
+LineArt.REACH = 0.45;
 window.LineArt = LineArt;
 })();
