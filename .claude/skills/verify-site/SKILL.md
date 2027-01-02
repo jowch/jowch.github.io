@@ -127,6 +127,7 @@ On a pull request, the PR body says in words what you checked, on which commit, 
 - The seed comes from `Date.now()`, so shapes differ from run to run. Never compare screenshots pixel by pixel.
 - The art pauses when the tab is hidden (`visibilitychange`) and freezes under reduced motion. A frozen canvas in a background tab is not a bug.
 - The card's slide-in is a CSS transition on the real clock. Wait about 700 ms before measuring it.
+- GitHub Pages lets browsers keep a file for 10 minutes. Pages ask for `lineart.js?v=<hash of its content>`, so a new page can't run with the old script, as happened on Jonathan's phone on 2027-01-02 (00:52 UTC). The check `links: every page asks for this build's own lineart.js` fails if you edit `dist/lineart.js` by hand, as in the breakage example below. That is expected.
 - `public/lineart.js` is copied into `dist/` unchanged. After editing it, rebuild before running the checks, or you test the old file.
 - Touch is tested with emulated input through the Chrome DevTools Protocol. A real phone is still unchecked. Say so when you report.
 - The Pages workflow builds pull requests, but no Actions run has appeared on some PRs. Don't treat a missing red X as a passing build. Build locally.

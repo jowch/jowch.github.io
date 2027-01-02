@@ -6,6 +6,7 @@ import '@fontsource-variable/geist'
 // the main text font starts downloading with the page instead of after the CSS is read
 import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { parse } from 'yaml'
 import { marked } from 'marked'
 import { getCollection, render } from 'astro:content'
@@ -15,6 +16,8 @@ import { loadPubs, ME, type Pub } from '../lib/pubs'
 interface Props { view: string }
 const { view } = Astro.props
 const SITE = 'Jonathan Chen'
+// the address changes with the script's content, so a new page never runs with an older script from the browser's cache
+const lineart = '/lineart.js?v=' + createHash('sha256').update(await readFile('public/lineart.js')).digest('hex').slice(0, 8)
 
 const pubs = await loadPubs()
 const byDoi = new Map(pubs.filter(p => p.doi).map(p => [p.doi, p]))
@@ -104,7 +107,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/lineart.js" as="script" />
+    <link rel="preload" href={lineart} as="script" />
   </head>
   <body data-view={view} data-reading={view.includes('/')}>
     <div class="stage" id="stage">
@@ -184,7 +187,7 @@ const href = (p: Pub) => p.URL ?? (p.doi ? `https://doi.org/${p.doi}` : undefine
     </div>
 
     <!-- loaded after the page's text so it never holds up the first paint -->
-    <script is:inline src="/lineart.js"></script>
+    <script is:inline src={lineart}></script>
     <script is:inline define:vars={{ titles }}>
       (() => {
         const stage = document.getElementById('stage'), cv = document.getElementById('art'), body = document.body
